@@ -548,13 +548,14 @@
     for (var p = at + 24; p < end; p += 21) out.add(names.get(u[p]) + hex(u.subarray(p + 1, p + 21)));
     return out;
   }
+  var STRONG = ["SHA-384", "SHA-256", "SHA-1"];
   // "none", "match" (it names each of these), "other" (it doesn't), or "unread".
   async function covers(u, list){
     if (!u) return "none";
     var on;
     try { on = await ticket(u); } catch (e){ return "unread"; }
     for (var s of list){
-      var b = s.seal.books[s.seal.books.length - 1];                 // the newest kind of hash
+      var b = STRONG.map(function (h){ return s.seal.books.find(function (x){ return x.hash === h; }); }).find(Boolean);   // a Mac goes by this one
       if (!on.has(b.hash + hex(await cut(b)))) return "other";
     }
     return "match";

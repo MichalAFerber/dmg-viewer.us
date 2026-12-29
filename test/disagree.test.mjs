@@ -287,6 +287,10 @@ test("a program with the signature of another, and Apple's ticket for that one",
   assert.deepEqual([s.asks.box, s.asks.partial, s.asks.items.length > 0], [undefined, true, true], "and nobody knows whether a Mac would go by the list");
   s = await on(other_, { stapled: pass }, null);
   assert.deepEqual([s.state, s.ticket], ["unchecked", "unread"], "nor is the one on the disk image");
+  // A Mac goes by the strongest hash. SHA-1 can be forged, so a ticket that names only that isn't enough.
+  const turned = part({ sign: { ...how, hashes: ["sha256", "sha1"] } }), tail = turned.subarray(9000), two = [];
+  for (let i = tail.indexOf(u32(0xfade0c02)); i >= 0; i = tail.indexOf(u32(0xfade0c02), i + 4)) two.push(tail.subarray(i, i + tail.readUInt32BE(i + 4)));
+  assert.deepEqual([two.length, (await on(turned, {}, ticket(A, [two[0]]))).ticket, (await on(turned, {}, ticket(A, [two[1]]))).ticket], [2, "match", "other"]);
   s = await on(part({ sign: null }));
   assert.deepEqual([s.state, s.ticket], ["unsigned", "other"], "a ticket beside a program with no signature isn't left out");
 });
