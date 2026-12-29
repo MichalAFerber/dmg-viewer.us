@@ -18,7 +18,7 @@
   "use strict";
   var C = root.SIGNCORE, U = root.UNPACK, need = C.need, view = C.view, hex = C.hex, same = C.same;
   var MB = 1 << 20;
-  var CAP = { plist: 32 * MB, tables: 256, pieces: 2000000, piece: 2 * MB, kept: 48 * MB, work: 8192 * MB, parts: 64, tree: 64 * MB, depth: 12, folder: 100000, extents: 200000, packed: 1024 * MB, checkpoint: 16384, map: 2000000, apps: 1000 };
+  var CAP = { plist: 8 * MB, tables: 256, pieces: 2000000, piece: 2 * MB, kept: 48 * MB, work: 8192 * MB, parts: 64, tree: 64 * MB, depth: 12, folder: 100000, extents: 200000, packed: 1024 * MB, checkpoint: 16384, map: 2000000, apps: 1000 };
 
   // A sentence the visitor can read. Any other error gets a general one from the page.
   function refuse(sentence){ var e = new Error(sentence); e.say = sentence; throw e; }

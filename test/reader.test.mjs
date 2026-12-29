@@ -259,6 +259,9 @@ test("a small file that asks for a lot", { timeout: 60000 }, async () => {
   assert.equal(await limit(CAP, "list", 10, () => calm(image(bare))), "refused", "a long list of files");
   const sizes = (await both(image(bare)))[0].apps[0].program.map((s) => s.bytes.length);
   assert.equal(await limit(CAP, "signature", Math.max(...sizes), () => calm(image(bare))), "refused", "two signatures count together");
+  const start = performance.now();
+  assert.throws(() => PLIST.parse(Buffer.from('<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><string>' + "&".repeat(16e6) + "</string></plist>")), /unknown sign/);
+  assert.ok(performance.now() - start < 1500, "millions of signs, and not one is known");
   // the same pieces, unpacked again and again
   assert.equal(await limit(D, "kept", 0, () => limit(D, "work", 200000, () => calm(image(bare)))), "refused");
   // and no more work once nobody waits

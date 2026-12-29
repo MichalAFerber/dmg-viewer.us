@@ -22,6 +22,7 @@
   // A Mac leaves out U+FEFF at the start of a text, and stops at a zero.
   function word(s){ need(!/[\0\ufeff\p{Cs}]/u.test(s), "a sign that a Mac reads differently"); return s; }
   function plain(s){
+    need(!/&(?!#?\w{1,8};)/.test(s), "an unknown sign");              // at once, and not after millions of them
     return word(s.replace(/&([^;&]{0,12});?/g, function (all, name){
       var n = /^#(?:x([0-9a-fA-F]{1,6})|(\d{1,7}))$/.exec(name), code = n && (n[1] ? parseInt(n[1], 16) : +n[2]);
       need(all.slice(-1) === ";" && (NAMED.has(name) || code > 0 && code < 0x110000), "an unknown sign");
