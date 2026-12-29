@@ -258,8 +258,14 @@ for (let i = 0; i < 25; i++) { await pf.keyboard.press("Tab"); if (await pf.eval
 check("Tab stays in the open menu", !out, out);
 await pf.keyboard.press("Escape");
 check("Escape closes the menu and goes back to its button", (await focused()) === "btnMenu" && await pf.evaluate(() => !document.body.classList.contains("nav-open")), await focused());
-await pf.keyboard.press("Tab");
-check("a closed menu can't be tabbed into", await pf.evaluate(() => !document.getElementById("navPanel").contains(document.activeElement)));
+let into = "", skip = false;                                // at once, while the menu still slides away, and once around the page
+for (const key of ["Shift+Tab", "Tab"]) for (let i = 0; i < 20; i++) {
+  await pf.keyboard.press(key);
+  if (await pf.evaluate(() => document.getElementById("navPanel").contains(document.activeElement))) into = key + " to " + await focused();
+  skip ||= await focused() === "Skip to content";
+}
+check("a closed menu can't be tabbed into", !into, into);
+check("Tab reaches the link to the content", skip);
 await pf.setInputFiles("#fileInput", { name: "letter.docx", mimeType: "", buffer: Buffer.from("x") });
 check("another viewer's file gets an offer to open it there", /docx-viewer\.us/.test(await pf.textContent("#routeGo")) && (await focused()) === "routeGo");
 await pf.keyboard.press("Escape");

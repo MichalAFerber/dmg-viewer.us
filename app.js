@@ -497,7 +497,7 @@
   function setNav(open){
     var was = body.classList.contains("nav-open");
     body.classList.toggle("nav-open", open); btnMenu.setAttribute("aria-expanded", open ? "true" : "false");
-    id("main").inert = open; topbar.inert = open; footerEl.inert = open; doc.querySelector(".skip").inert = open;       // Tab stays in the open menu
+    id("main").inert = open; topbar.inert = open; footerEl.inert = open; doc.querySelector(".skip").inert = open; id("navPanel").inert = !open;       // Tab stays in the open menu, and out of a closed one
     if (open) id("navPanel").querySelector("a").focus(); else if (was) btnMenu.focus();
   }
   btnMenu.addEventListener("click", function(){ setNav(!body.classList.contains("nav-open")); });
