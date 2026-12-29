@@ -294,7 +294,7 @@ test("APFS: several states, disks, and snapshots", async () => {
   const start = unpack(mac("apfs-bare.dmg")), NEWEST = (x) => x.all.filter((o) => o.kind === 0x80000001 && o.n).sort((a, b) => b.time - a.time)[0];
   const change = (f) => { const d = Buffer.from(start), x = apfs(d); f(x, d); return dmg(d, { how: "raw" }); }, one = (x, kind, sub) => { const l = x.all.filter((o) => (o.kind & 0xffff) === kind && (sub == null || o.sub === sub)); return l.sort((a, b) => b.time - a.time)[0]; };
   assert.equal(await calm(change(() => {})), "adhoc");
-  const edit = (pick, f) => change((x, d) => { const o = pick(x); f(o.u, x, d); x.seal(o.u); });
+  const edit = (pick, f) => change((x, d) => { const o = pick(x); f(o.u, x, d); x.seal(o.u); if (pick === NEWEST) o.u.copy(d); });
   const VOLUME = (x) => one(x, 13), FILES = (x) => one(x, 2, 14), MAP = (x) => one(x, 11), LEAF = (x) => x.all.filter((o) => [2, 3].includes(o.kind & 0xffff) && o.sub === 14 && !o.u.readUInt16LE(34)).sort((a, b) => b.time - a.time)[0];
   assert.ok(FILES(apfs(start)) && LEAF(apfs(start)));
   await each([
@@ -309,6 +309,21 @@ test("APFS: several states, disks, and snapshots", async () => {
     ["a count that's too low", edit(FILES, (u) => u.writeUInt32LE(3, 4096 - 16))], ["a block of another kind", edit(LEAF, (u) => u.writeUInt32LE(11, 24))],
     ["a name that a search wouldn't find", edit((x) => x.all.filter((o) => o.sub === 14 && !o.u.readUInt16LE(34) && o.u.includes("Info.plist\0")).sort((a, b) => b.time - a.time)[0], (u) => { const at = u.indexOf("Info.plist\0"); u[at - 1] ^= 4; })],
   ], async (b, want, what) => { const s = await sentence(b); if (s || want) assert.match(s, want || ODD, what); else await appRefused(b, null, what); });
+  // The newest state, not written to the end. macOS 27.3 then goes back to the one before, which can
+  // hold other files. The first four were tried there.
+  const part_ = (kind, f) => change((x) => { const o = x.all.filter((y) => y.kind === kind).sort((a, b) => b.time - a.time)[0]; f(o.u, x); });
+  const MAPS = 0x4000000c, SPACE = 0x80000005, seal_ = (f) => (u, x) => { f(u); x.seal(u); };
+  await each([
+    ["its list of parts has a wrong sum", part_(MAPS, (u) => { u[0] ^= 1; })], ["the list isn't there", part_(MAPS, (u) => u.fill(0))], ["the list doesn't end", part_(MAPS, seal_((u) => u.writeUInt32LE(0, 32)))], ["the map of free space has a wrong sum", part_(SPACE, (u) => { u[0] ^= 1; })],
+    ["the list is from another time", part_(MAPS, seal_((u) => u.writeUInt32LE(3, 16)))], ["a part from another time", part_(SPACE, seal_((u) => u.writeUInt32LE(3, 16)))], ["a part with another number", part_(SPACE, seal_((u) => u.writeUInt32LE(9, 8)))], ["a part of another kind", part_(0x80000011, seal_((u) => u.writeUInt32LE(0x80000012, 24)))],
+    ["a part outside its place", part_(MAPS, seal_((u) => u.writeUInt32LE(120, 40 + 32)))], ["a list with no parts", part_(MAPS, seal_((u) => u.writeUInt32LE(0, 36)))], ["a map of another disk", part_(SPACE, seal_((u) => u.writeUInt32LE(7, 48)))],
+    ["a first block that isn't a copy", change((x) => { const u = x.at(0); u.writeUInt32LE(77, 1300); x.seal(u); })], ["the list is said to be elsewhere", edit(NEWEST, (u) => u.writeUInt32LE(0, 136))],
+    ["a block from later", edit((x) => x.all.filter((o) => o.kind === 0x40000002 && o.sub === 11).sort((a, b) => b.time - a.time)[0], (u) => {   // a second entry for the same thing, one step newer
+      const toc = 56 + u.readUInt16LE(40), k = toc + u.readUInt16LE(42), end = 4096 - 40;
+      u.writeUInt32LE(2, 36); u.writeUInt32LE(2, 4096 - 16); u.writeUInt16LE(16, toc + 4); u.writeUInt16LE(32, toc + 6);
+      u.copy(u, k + 16, k, k + 16); u.writeUInt32LE(5, k + 24); u.copy(u, end - 32, end - 16, end); u.writeUInt32LE(120, end - 24);
+    })], ["a block that's older than its entry", edit(VOLUME, (u) => u.writeUInt32LE(3, 16))],
+  ], refused);
   // One record of a file, changed. `name` finds the file by its name.
   const file = (name, kind, f) => change((x) => {
     const leaves = x.all.filter((o) => [2, 3].includes(o.kind & 0xffff) && o.sub === 14 && !o.u.readUInt16LE(34)), all = leaves.flatMap((o) => records(o.u).map((r) => ({ ...r, u: o.u })));
@@ -318,16 +333,19 @@ test("APFS: several states, disks, and snapshots", async () => {
   assert.equal(await calm(file("Info.plist", 3, () => {})), "adhoc");
   await each([
     ["a file that starts late", file("Info.plist", 8, (u, r) => u.writeUInt32LE(4096, r.k + 8))], ["a file outside the disk", file("Info.plist", 8, (u, r) => u.writeUInt32LE(9e6, r.v + 8))], ["a file with no blocks", file("Info.plist", 8, (u, r) => u.writeUInt32LE(0, r.v))],
-    ["said to be packed, but isn't", file("Info.plist", 3, (u, r) => u.writeUInt32LE(u.readUInt32LE(r.v + 68) | 0x20, r.v + 68))], ["a pipe that calls itself a file", file("Info.plist", 3, (u, r) => u.writeUInt16LE(0o10755, r.v + 80))],
-    ["a file that calls itself a link", file("Info.plist", 9, (u, r) => u.writeUInt16LE(10, r.v + 16))], ["a file that isn't there", file("Info.plist", 9, (u, r) => u.writeUInt32LE(99999, r.v))],
+    ["said to be packed, but isn't", file("Info.plist", 3, (u, r) => u.writeUInt32LE(u.readUInt32LE(r.v + 68) | 0x20, r.v + 68))],
   ], appRefused);
+  await each([
+    ["a folder that a Mac takes for a link", file("MacOS", 3, (u, r) => u.writeUInt16LE(0o120755, r.v + 80))], ["the folder of everything too", file("Contents", 3, (u, r) => u.writeUInt16LE(0o120755, r.v + 80))], ["a record with a longer key, which could be there twice", file("Info.plist", 3, (u, r) => u.writeUInt16LE(16, r.p + 2))],
+    ["a pipe that calls itself a file", file("Info.plist", 3, (u, r) => u.writeUInt16LE(0o10755, r.v + 80))], ["a file that calls itself a link", file("Info.plist", 9, (u, r) => u.writeUInt16LE(10, r.v + 16))], ["a file that isn't there", file("Info.plist", 9, (u, r) => u.writeUInt32LE(99999, r.v))],
+  ], refused);
+  await appRefused(file("Info.plist", 3, (u, r) => u.writeUInt32LE(u.readUInt32LE(r.v + 68) | 0x40000000, r.v + 68)), null, "a file that's kept elsewhere");
   await refused(file("Resources", 9, (u, r, all) => { const m = all.find((y) => y.name === "MacOS"); u.writeUInt32LE(m.u.readUInt32LE(m.v), r.v); }), null, "one folder in two places");
   // Two states with one number can't both be the newest. One with a bad sum doesn't count, and a
   // newer one wins, as on a Mac.
   const add = (f, fix = true) => change((x, d) => { const top = NEWEST(x), v = Buffer.from(top.u), old = x.all.filter((o) => o.kind === 0x80000001 && o.n && o.n !== top.n).sort((a, b) => a.time - b.time)[0]; f(v); if (fix) x.seal(v); v.copy(d, old.n * 4096); });
   assert.equal(await calm(add((v) => v.writeUInt32LE(v.readUInt32LE(16) + 1, 16), false)), "adhoc", "a newer state that was never finished");
-  assert.equal(await calm(add((v) => v.writeUInt32LE(v.readUInt32LE(16) + 1, 16))), "adhoc", "a newer state with the same files");
-  await each([["two newest states", add(() => {})], ["a newer state with other files", add((v) => { v.writeUInt32LE(v.readUInt32LE(16) + 1, 16); v.writeUInt32LE(4242, 184); })], ["a state from another disk", add((v) => { v.writeUInt32LE(v.readUInt32LE(16) + 1, 16); v[72] ^= 1; })]], refused);
+  await each([["a newer state with none of its parts", add((v) => v.writeUInt32LE(v.readUInt32LE(16) + 1, 16))], ["two newest states", add(() => {})], ["a newer state with other files", add((v) => { v.writeUInt32LE(v.readUInt32LE(16) + 1, 16); v.writeUInt32LE(4242, 184); })], ["a state from another disk", add((v) => { v.writeUInt32LE(v.readUInt32LE(16) + 1, 16); v[72] ^= 1; })]], refused);
 });
 test("a file kept packed, and plain bytes beside it", async () => {
   const d = unpack(mac("hfs-packed.dmg")), name = Buffer.from("Paint Mixer", "utf16le").swap16(), spots = [];

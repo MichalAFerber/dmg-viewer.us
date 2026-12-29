@@ -292,7 +292,7 @@ export const unpack = (b) => cat(...pieces(b).map(([kind, u, n]) => kind === 0x8
 // the key and the value are.
 export const records = (u) => Array.from({ length: u.readUInt32LE(36) }, (_, i) => {
   const toc = 56 + u.readUInt16LE(40), p = toc + i * 8, k = toc + u.readUInt16LE(42) + u.readUInt16LE(p), v = (u[32] & 1 ? UNIT - 40 : UNIT) - u.readUInt16LE(p + 4);
-  return { id: u.readUInt32LE(k), kind: u[k + 7] >> 4, k, v, name: u[k + 7] >> 4 === 9 ? u.toString("utf8", k + 12, k + u.readUInt16LE(p + 2) - 1) : "" };
+  return { id: u.readUInt32LE(k), kind: u[k + 7] >> 4, p, k, v, name: u[k + 7] >> 4 === 9 ? u.toString("utf8", k + 12, k + u.readUInt16LE(p + 2) - 1) : "" };
 });
 // The blocks of an APFS disk: where each kind is, and a new sum for one that was changed.
 export function apfs(disk) {

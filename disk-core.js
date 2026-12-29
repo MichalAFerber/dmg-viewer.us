@@ -16,7 +16,7 @@
      { format, name, list(id), child(id, name), file(entry), target(entry), apps } */
 (function (root) {
   "use strict";
-  var C = root.SIGNCORE, U = root.UNPACK, need = C.need, view = C.view, hex = C.hex;
+  var C = root.SIGNCORE, U = root.UNPACK, need = C.need, view = C.view, hex = C.hex, same = C.same;
   var MB = 1 << 20;
   var CAP = { plist: 32 * MB, tables: 256, pieces: 2000000, piece: 16 * MB, kept: 48 * MB, parts: 64, tree: 256 * MB, depth: 12, folder: 100000, extents: 200000, packed: 1024 * MB, checkpoint: 16384, map: 2000000, apps: 1000 };
 
@@ -446,6 +446,8 @@
     var lo = m - (a + b) % m, hi = m - (a + lo) % m;
     return v.getUint32(0, true) === lo && v.getUint32(4, true) === hi;
   }
+  // How long the key of each kind of record is. Names and notes have keys of any length.
+  var LONG = new Map([[3, 8], [5, 16], [6, 8], [7, 8], [8, 16], [10, 8], [12, 8]]);
   async function container(disk){
     var UNIT = 4096, state = { read: 0 };
     async function block(at, kind, id){
@@ -467,22 +469,44 @@
       odd(xid !== last && v.getUint32(24, true) === 0x80000001 && hex(x.subarray(72, 88)) === hex(u.subarray(72, 88)));
       if (xid > last){ last = xid; best = x; }
     }
-    odd(best);
+    // Put away properly: the first block is a copy, but for its sum and some counters.
+    odd(best && same(best.subarray(8, 984), u.subarray(8, 984)) && same(best.subarray(1240), u.subarray(1240)));
     var s = view(best);
+    await finished();
     odd(s.getUint32(36, true) === UNIT && big(s, 40, true) * UNIT <= disk.size && big(s, 64, true) === 2 && s.getUint32(104, true) === many && big(s, 112, true) === base);
     odd(zeros(best.subarray(1240, 1256)) && zeros(best.subarray(1280, 1296)) && zeros(best.subarray(1352, 1384)));
     var ids = [];
     for (i = 0; i < 100; i++) if (big(s, 184 + i * 8, true)) ids.push(big(s, 184 + i * 8, true));
     if (!ids.length) refuse("This disk image has no files that a Mac would show.");
     if (ids.length > 1) refuse(MANY);
-    var where = await objects(big(s, 160, true), last), a = await block(where(ids[0]), [13], ids[0]), w = view(a);
+    var where = await objects(big(s, 160, true), last), a = await block(await where(ids[0]), [13], ids[0]), w = view(a);
     odd(ascii(a, 32, 4) === "APSB");
     var flags = big(w, 264, true), kind = big(w, 56, true);
     if (!(flags & 1) || !zeros(best.subarray(1296, 1312))) refuse("The files in this disk image are locked with a password. This page can’t open them.");
     odd(!(kind & ~11) && kind < 16 && !big(w, 160, true) && !big(w, 168, true) && !big(w, 968, true) && !w.getUint16(964, true) && w.getUint32(116, true) === 2);
     where = await objects(big(w, 128, true), last);
-    var hashed = !!(kind & 9), caseless = !!(kind & 1), folders = new Map(), leaves = [], before = null, records = 0;
+    var hashed = !!(kind & 9), caseless = !!(kind & 1), folders = new Map(), modes = new Map(), links = [], leaves = [], before = null, records = 0;
 
+    // A state counts only if it was written to the end. If not, a Mac goes back to the one before,
+    // with other files. So each block that belongs to this state must be there, and whole.
+    async function finished(){
+      var first = s.getUint32(136, true), n = s.getUint32(140, true), data = big(s, 120, true), size = s.getUint32(108, true), seen = 0;
+      odd(n >= 2 && n <= many && first < many && same(await disk.read((base + (first + n - 1) % many) * UNIT, UNIT), best) && big(s, 96, true) === last + 1 && size <= CAP.checkpoint);
+      for (var i = 0; i < n - 1; i++){
+        var at = base + (first + i) % many, map = view(await block(at, [0x4000000c], at)), rows = map.getUint32(36, true);
+        odd(big(map, 16, true) === last && map.getUint32(32, true) === +(i === n - 2) && rows && 40 + rows * 40 <= UNIT);
+        for (var k = 40; k < 40 + rows * 40; k += 40){
+          var kind = map.getUint32(k, true), long = map.getUint32(k + 8, true), id = big(map, k + 24, true), from = big(map, k + 32, true);
+          odd(long >= UNIT && long <= MB && !(long % UNIT) && from >= data && from + long / UNIT <= data + size);
+          count(long, state);
+          var x = await disk.read(from * UNIT, long), d = view(x);
+          odd(sums(x) && d.getUint32(24, true) === kind && d.getUint32(28, true) === map.getUint32(k + 4, true) && big(d, 8, true) === id && big(d, 16, true) === last);
+          // the map of free space, which a Mac reads first
+          if (id === big(s, 152, true)){ odd(kind === 0x80000005 && d.getUint32(32, true) === UNIT && d.getUint32(36, true) === 32768 && big(d, 48, true) === big(s, 40, true)); seen++; }
+        }
+      }
+      odd(seen === 1);
+    }
     // Which block holds the object with this number, now.
     async function objects(at, newest){
       var u = await block(at, [0x4000000b], at), v = view(u), found = new Map(), prior = null, n = 0;
@@ -490,11 +514,16 @@
       var top = big(v, 48, true), info = await walk(top, null, null, async function (id){ return id; }, 0x40000000, function (r){
         var k = view(r.node), id = big(k, r.k, true), x = big(k, r.k + 8, true);
         odd(r.klen === 16 && r.vlen === 16 && (!prior || prior[0] < id || prior[0] === id && prior[1] < x) && ++n <= CAP.map);
+        odd(x <= newest);                                            // nothing can be from later
         prior = [id, x];
-        if (x <= newest) found.set(id, k.getUint32(r.v, true) & 1 ? 0 : k.getUint32(r.v, true) & 4 || k.getUint32(r.v + 4, true) !== UNIT ? -1 : big(k, r.v + 8, true));
+        found.set(id, k.getUint32(r.v, true) & 1 ? null : [k.getUint32(r.v, true) & 4 || k.getUint32(r.v + 4, true) !== UNIT ? 0 : big(k, r.v + 8, true), x]);
       }, function (r){ var k = view(r.node); return [big(k, r.k, true), big(k, r.k + 8, true)]; });
       odd(info === n);
-      return function (id){ var at = found.get(id); odd(at > 0); return at; };
+      return async function (id){                                    // the block says itself what it is, and when it's from
+        var x = found.get(id);
+        odd(x && x[0] > 0 && (x[0] + 1) * UNIT <= disk.size && big(view(await disk.read(x[0] * UNIT, 32)), 16, true) === x[1]);
+        return x[0];
+      };
     }
     // One node of a tree: its records, as places of keys and values.
     function read(u, isTop, level){
@@ -526,6 +555,7 @@
     function key(r){
       var v = view(r.node), top = v.getUint32(r.k + 4, true), id = (top & 0xfffffff) * 4294967296 + v.getUint32(r.k, true), kind = top >>> 28, name = null, n = 0;
       odd(r.klen >= 8 && id < 9007199254740992);
+      odd(kind === 4 || kind === 9 || r.klen === LONG.get(kind));
       if (kind === 9){
         odd(r.klen >= 13);
         var long = hashed ? v.getUint32(r.k + 8, true) & 1023 : v.getUint16(r.k + 8, true), from = hashed ? 12 : 10;
@@ -547,19 +577,23 @@
       return a[3].length - b[3].length;
     }
     function word(u){ return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(u); }
-    var total = await walk(big(w, 136, true), null, null, async function (id){ return where(id); }, 0, function (r, at){
+    var total = await walk(big(w, 136, true), null, null, where, 0, function (r, at){
       var k = key(r);
       odd(!before || rank(before, k) < 0);
       before = k; records++;
       if (!leaves.length || leaves[leaves.length - 1].at !== at) leaves.push({ at: at, first: k[0], last: k[0] });
       leaves[leaves.length - 1].last = k[0];
+      // What a name stands for is said twice, and a Mac goes by the second one.
+      if (k[1] === 3){ odd(r.vlen >= 92); modes.set(k[0], view(r.node).getUint16(r.v + 80, true) >> 12); }
+      if (k[1] === 9){ odd(r.vlen >= 18); links.push([big(view(r.node), r.v, true), view(r.node).getUint16(r.v + 16, true)]); }
       if (k[1] === 9 && (view(r.node).getUint16(r.v + 16, true) & 15) === 4){
         var id = big(view(r.node), r.v, true);
         odd(!folders.has(id));
         folders.set(id, { parent: k[0], name: word(k[3]) });
       }
     }, key);
-    odd(total === records);
+    odd(total === records && links.every(function (x){ return modes.get(x[0]) === x[1]; }));
+    modes = links = null;
     async function all(id){
       var out = [], lo = 0, hi = leaves.length - 1;
       while (lo < hi){ var mid = lo + hi >> 1; if (leaves[mid].last < id) lo = mid + 1; else hi = mid; }
@@ -625,7 +659,7 @@
     }
     return volume({ format: "APFS", name: word(a.subarray(704, 704 + Math.max(0, a.subarray(704, 960).indexOf(0)))), top: 2, folders: folders, list: list, file: async function (e){
       var node = await inode(e.id), head = await note(node, "com.apple.decmpfs");
-      odd(node.mode === (e.kind === "link" ? 10 : 8) && !!head === !!(node.flags & 0x20));
+      odd(node.mode === (e.kind === "link" ? 10 : 8) && !!head === !!(node.flags & 0x20) && !(node.flags & 0x40000000));   // the last: kept elsewhere
       if (e.kind === "link"){ var to = await note(node, "com.apple.fs.symlink"); odd(to); return to; }
       if (!head) return data(node.data, node.size || 0);
       odd(!node.size);
