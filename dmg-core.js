@@ -70,10 +70,13 @@
     var info;
     try { info = P.parse(out.plist, true); } catch (e){ odd(false); }
     odd(info instanceof Map);
+    // "CFBundleExecutable-macos" is what a Mac goes by, and it says so in place of the plain name.
+    info.forEach(function (x, key){ odd(!/[-~]mac/i.test(key)); });
     out.info = about(info);
     // With no name for the main program, a Mac takes the name of the app.
     odd(!info.has("NSExecutable") && !info.twice.has("CFBundleExecutable"));
-    var name = info.get("CFBundleExecutable") || a.name.replace(/\.app$/i, "");
+    var name = info.has("CFBundleExecutable") ? info.get("CFBundleExecutable") : "";
+    if (name === "") name = a.name.replace(/\.app$/i, "");
     odd(typeof name === "string" && !/[/:\0]/.test(name) && name !== "." && name !== "..");
     var main = await file((await folder(inside.id, "MacOS")).id, name);
     odd(main && main.size);
@@ -259,6 +262,7 @@
     info.forEach(function (x, key){
       var m = /^NS(.+)UsageDescription$/.exec(key);
       if (m) reasons.set(m[1], info.twice.has(key) || typeof x !== "string" ? "" : x);
+      else if (/UsageDescription/.test(key)) out.rest.push(key);
     });
     if (own) Object.keys(own).forEach(function (k){ if (own[k] !== false && !(Array.isArray(own[k]) && !own[k].length)) on.push(k); });
     if (on.indexOf(S + "app-sandbox") >= 0) out.box = own[S + "app-sandbox"] === true ? true : undefined;

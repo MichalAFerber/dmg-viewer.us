@@ -170,7 +170,7 @@ test("the settings: one name, two answers", async () => {
   assert.equal(a.info.id, undefined, "this page doesn't choose one");
   a = await first(twice("LSMinimumSystemVersion", "10.9", "15.0"));
   assert.deepEqual(a.needs.map((n) => n.says), [undefined, undefined]);
-  a = await first(plist({ ...INFO, "CFBundleIdentifier-macos": "com.example.other" }));
+  a = await first(plist({ ...INFO, "CFBundleIdentifier-other": "com.example.other" }));
   assert.equal(a.info.id, undefined);
   a = await first(twice("NSCameraUsageDescription", "Nothing", null));
   assert.deepEqual([a.asks.items[0].title, a.asks.items[0].reasons], ["Camera", []], "it asks, and the reason isn't clear");
@@ -182,6 +182,20 @@ test("the settings: one name, two answers", async () => {
   // no name at all: a Mac takes the name of the folder
   const none = { ...INFO }; delete none.CFBundleExecutable;
   assert.equal(await calm(image(signed({ info: plist(none) }))), "unchanged");
+});
+test("settings that a Mac reads another way", async () => {
+  const text = (f) => signed({ info: Buffer.from(f(plist(INFO).toString())) }), more = (s) => text((x) => x.replace("</dict>", s + "</dict>")), line = text((x) => x.replace("<string>Test App</string>", "<string>Test\r\nApp</string>"));
+  // Checked on macOS 27.3: the first two start "Evil," and not "Test App."
+  await each([
+    ["a name for Macs only", image(signed({ info: plist({ ...INFO, "CFBundleExecutable-macos": "Evil" }), inside: {} }))], ["a mark at the start of the name, which a Mac leaves out", image(more("<key>\ufeffCFBundleExecutable</key><string>Evil</string>"))],
+    ["a request for Macs only", image(signed({ info: plist({ ...INFO, "NSContactsUsageDescription-macos": "x" }) }))], ["and with other letters", image(signed({ info: plist({ ...INFO, "NSContactsUsageDescription~Mac": "x" }) }))],
+    ["a mark in a request", image(more("<key>\ufeffNSContactsUsageDescription</key><string>x</string>"))], ["true or false for the program", image(signed({ info: plist({ ...INFO, CFBundleExecutable: false }) }))],
+    ["a space that isn't one", image(more("\u00a0"))], ["half a letter", image(more("<key>a</key><string>&#xD800;</string>"))], ["a number that a Mac reads as less than zero", image(more("<key>a</key><integer>-0x10</integer>"))],
+  ], async (b, want, what) => { const s = await facts(b).catch(() => null); assert.ok(s && s.apps[0].bad, what); });
+  line.Contents.MacOS = { "Test\nApp": line.Contents.MacOS["Test App"], "Test\r\nApp": Buffer.from("#!/bin/sh\n") };
+  assert.equal((await facts(image(line))).apps[0].script, true, "a Mac keeps both signs at the end of a line, and starts the script");
+  const a = (await facts(image(signed({ info: plist({ ...INFO, OSSystemExtensionUsageDescription: "x", NFCReaderUsageDescription: "y" }) })))).apps[0];
+  assert.deepEqual(a.asks.rest.slice(0, 2), ["OSSystemExtensionUsageDescription", "NFCReaderUsageDescription"], "requests that this page has no words for are listed");
 });
 test("an app with things where they don't belong", async () => {
   await each([

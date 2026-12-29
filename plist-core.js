@@ -3,7 +3,8 @@
 
    A list can be written so that macOS and this page read it differently, to hide something. So
    only the one form that Apple's tools write is accepted. Anything else throws: a setting
-   named twice, a sign that isn't defined, text in an odd place, or an old kind of list.
+   named twice, a sign that isn't defined, text in an odd place, or an old kind of list. A space
+   is one of four signs: a Mac takes no other between the parts.
 
    PLIST.parse(bytes) -> a Map, an array, a string, a number, true, false, { date } or { data }
    PLIST.parse(bytes, true) allows a name twice in the text form, because real apps have some.
@@ -16,22 +17,23 @@
   function parse(u, loose){ return C.hex(u.subarray(0, 8)) === "62706c6973743030" ? binary(u) : text(u, loose); }
 
   // ---------- Text ----------
-  var HEAD = /^\ufeff?(?:<\?xml version="1\.0" encoding="(?:UTF|utf)-8"(?: standalone="(?:yes|no)")?\s*\?>\s*)?(?:<!DOCTYPE plist (?:PUBLIC "[^"<>[\]]*"|SYSTEM) "[^"<>[\]]*"\s*>\s*)?/;
+  var HEAD = /^\ufeff?(?:<\?xml version="1\.0" encoding="(?:UTF|utf)-8"(?: standalone="(?:yes|no)")?[ \t\r\n]*\?>[ \t\r\n]*)?(?:<!DOCTYPE plist (?:PUBLIC "[^"<>[\]]*"|SYSTEM) "[^"<>[\]]*"[ \t\r\n]*>[ \t\r\n]*)?/;
   var NAMED = new Map([["lt", "<"], ["gt", ">"], ["amp", "&"], ["quot", '"'], ["apos", "'"]]);
+  // A Mac leaves out U+FEFF at the start of a text, and stops at a zero.
+  function word(s){ need(!/[\0\ufeff\p{Cs}]/u.test(s), "a sign that a Mac reads differently"); return s; }
   function plain(s){
-    need(!/[\u0000]/.test(s), "a zero in a text");                   // eslint-disable-line no-control-regex
-    return s.replace(/\r\n?/g, "\n").replace(/&([^;&]{0,12});?/g, function (all, name){
+    return word(s.replace(/&([^;&]{0,12});?/g, function (all, name){
       var n = /^#(?:x([0-9a-fA-F]{1,6})|(\d{1,7}))$/.exec(name), code = n && (n[1] ? parseInt(n[1], 16) : +n[2]);
       need(all.slice(-1) === ";" && (NAMED.has(name) || code > 0 && code < 0x110000), "an unknown sign");
       return NAMED.get(name) || String.fromCodePoint(code);
-    });
+    }));
   }
   function text(u, loose){
     var s = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(u), p = HEAD.exec(s)[0].length, count = 0, m;
     function take(re){ re.lastIndex = p; var x = re.exec(s); if (x) p = re.lastIndex; return x; }
     function gap(){                                                  // spaces and notes between the parts
       for (;;){
-        take(/\s+/y);
+        take(/[ \t\r\n]+/y);
         if (!s.startsWith("<!--", p)) return;
         var end = s.indexOf("-->", p + 4);
         need(end >= 0, "a note that never ends");
@@ -76,13 +78,13 @@
       if (kind === "string") return plain(m[1]);
       if (kind === "data"){ need(!/[^A-Za-z0-9+/=\s]/.test(m[1]), "bad data"); return { data: m[1] }; }
       if (kind === "date") return { date: plain(m[1]) };
-      need(kind === "integer" ? /^[+-]?(\d{1,20}|0x[0-9a-fA-F]{1,16})$/.test(m[1]) : /^[+-]?[\d.]{1,40}(e[+-]?\d{1,3})?$/i.test(m[1]) && !isNaN(m[1]), "not a number");
+      need(kind === "integer" ? /^([+-]?\d{1,20}|0x[0-9a-fA-F]{1,16})$/.test(m[1]) : /^[+-]?[\d.]{1,40}(e[+-]?\d{1,3})?$/i.test(m[1]) && !isNaN(m[1]), "not a number");
       return Number(m[1]);
     }
     gap();
     need(take(/<plist(?: version="1\.0")?>/y), "not a property list");
     gap(); var all = value(0); gap();
-    need(take(/<\/plist>\s*/y), "ends in the wrong place");
+    need(take(/<\/plist>[ \t\r\n]*/y), "ends in the wrong place");
     need(/^\0*$/.test(s.slice(p)), "something after the end");        
     return all;
   }
@@ -113,7 +115,7 @@
       var raw = u.subarray(p, p + size);
       if (kind === 4) out = { data: C.base64(raw) };
       else if (kind === 5){ need(!raw.some(function (b){ return !b || b > 126; }), "a letter out of place"); out = new TextDecoder().decode(raw); }
-      else if (kind === 6){ out = new TextDecoder("utf-16be", { fatal: true, ignoreBOM: true }).decode(raw); need(out.indexOf("\0") < 0, "a zero in a text"); }
+      else if (kind === 6){ out = word(new TextDecoder("utf-16be", { fatal: true, ignoreBOM: true }).decode(raw)); }
       else {
         seen.set(id, null);                                          // null: still being read, so a list inside itself ends here
         var at = function (k){ var x = value(number(p + k * refs, refs), depth + 1); need(x !== null, "a list inside itself"); return x; };
