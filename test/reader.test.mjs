@@ -5,7 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { readFileSync } from "node:fs";
-import { CA, FOR_CODE, INFO, NOT_CA, OWN, SILICON, app, apple, books, cert, developer, dmg, entitlementsXml, gpt, hfs, owned, pieces, plist, program, ticket } from "./build-dmg.mjs";
+import { CA, FOR_CODE, INFO, NOT_CA, OWN, SILICON, app, apple, books, cert, developer, dmg, entitlementsXml, gpt, hfs, idle, owned, pieces, plist, program, shared, ticket, unpack } from "./build-dmg.mjs";
 import { calm, facts, sentence } from "./load.mjs";
 
 const mac = (name) => readFileSync(new URL("fixtures/mac/" + name, import.meta.url));
@@ -237,6 +237,34 @@ test("damaged images end in an answer or a sentence, and soon", { timeout: 24000
   assert.ok(seen.refused > 50 && !seen.unchanged, JSON.stringify(seen));
   assert.ok(performance.now() - start < 200000);
   for (const cut of [0, 1, 511, 512, 1023, 5000]) await calm(mac("hfs-UDZO.dmg").subarray(0, cut));
+});
+test("a small file that asks for a lot", { timeout: 60000 }, async () => {
+  const { CAP } = DMGCORE, D = globalThis.DISK.CAP, bare = signed(), limit = async (caps, name, to, f) => { const was = caps[name]; caps[name] = to; try { return await f(); } finally { caps[name] = was; } };
+  assert.equal(await calm(image(bare)), "unchanged");
+  // 200 bytes that say a million things. With 24 steps, not 19, it took all the memory there is.
+  const list = shared("aaaa", 19), xml = Buffer.concat([Buffer.from("fade717100000000", "hex"), list]); xml.writeUInt32BE(xml.length, 4);
+  assert.equal(await calm(image(signed({ sign: { second: null, xml } }))), "unchecked", "in the signature");
+  assert.equal(await calm(image(signed({ info: shared("LSMinimumSystemVersion", 19) }))), "refused", "in the settings");
+  assert.throws(() => UNPACK.lzfse(idle(1), 0), Error, "blocks that hold much and give nothing");
+  assert.match(await sentence(dmg(hfs({ "Test App.app": bare }, { blocks: 2000 }), { step: 8192 })), /damaged or built in an unusual way/, "one piece of 4 MB");
+  // Packed inside its own record, a file is never longer than one piece.
+  const d = unpack(mac("hfs-packed.dmg"));
+  let at = -1, found = 0;
+  while ((at = d.indexOf("fpmc", at + 1)) >= 0) if (d.readUInt32LE(at + 4) & 1) { d.writeUInt32LE(400e6, at + 8); found++; }
+  assert.ok(found);
+  const { volume: v } = await globalThis.DISK.open(new Blob([d]));
+  let refused = 0;
+  for (const id of v.folders.keys()) for (const e of await v.at(id)) if (e.kind === "file") await v.file(e).catch((x) => { refused += /too big/.test(x.message); });
+  assert.equal(refused, found, "a record of a few bytes that says 400 MB");
+  assert.equal(await limit(CAP, "list", 10, () => calm(image(bare))), "refused", "a long list of files");
+  const sizes = (await both(image(bare)))[0].apps[0].program.map((s) => s.bytes.length);
+  assert.equal(await limit(CAP, "signature", Math.max(...sizes), () => calm(image(bare))), "refused", "two signatures count together");
+  // the same pieces, unpacked again and again
+  assert.equal(await limit(D, "kept", 0, () => limit(D, "work", 200000, () => calm(image(bare)))), "refused");
+  // and no more work once nobody waits
+  let reads = 0;
+  await assert.rejects(DMGCORE.open(new Blob([image(bare)]), () => { if (++reads > 3) throw new Error("stale"); }), /stale/);
+  assert.equal(reads, 4);
 });
 test("each kind of packing gives the exact size, or nothing", async () => {
   const noise = Buffer.from(Array.from({ length: 5000 }, (_, i) => i * 31 & 255));

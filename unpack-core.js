@@ -240,7 +240,7 @@
       var many = b(p + 8, 0, 20), litSize = b(p + 8, 20, 20), matches = b(p + 8, 40, 20), litSpare = 7 - b(p + 8, 60, 3);
       var s = [0, 10, 20, 30].map(function (x){ return b(p + 16, x, 10); }), lmdSize = b(p + 16, 40, 20), lmdSpare = 7 - b(p + 16, 60, 3);
       var head = d.getUint32(p + 24, true), sl = b(p + 24, 32, 10), sm = b(p + 24, 42, 10), sd = b(p + 24, 52, 10);
-      need(head >= 32 && p + head + litSize + lmdSize <= u.length && many <= 40000 && !(many & 3) && matches <= 10000 && sl < 64 && sm < 64 && sd < 256, BAD);
+      need(head >= 32 && p + head + litSize + lmdSize <= u.length && many <= 40000 && !(many & 3) && many < raw + 4 && matches <= 10000 && sl < 64 && sm < 64 && sd < 256, BAD);
       var freq = new Uint16Array(360), from = p + 32, stop = p + head, hold = 0, have = 0;
       for (i = 0; i < 360; i++){
         while (from < stop && have <= 24){ hold = (hold | u[from++] << have) >>> 0; have += 8; }

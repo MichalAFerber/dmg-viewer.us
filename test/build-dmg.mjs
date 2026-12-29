@@ -248,8 +248,8 @@ export function apm(parts, { unit = 512, second = null } = {}) {
 const ADC = (b) => { const out = []; for (let i = 0; i < b.length; i += 128) { const p = b.subarray(i, i + 128); out.push(Buffer.from([0x80 | p.length - 1]), p); } return cat(...out); };
 const PACK = { raw: [1, (b) => b], zlib: [0x80000005, (b) => zlib.deflateSync(b)], adc: [0x80000004, ADC], zero: [0, () => Buffer.alloc(0)], skip: [2, () => Buffer.alloc(0)] };
 // Cuts the disk into pieces of 256 sectors, and packs each. `sign` signs the image itself.
-export function dmg(disk, { how = "zlib", table = (t) => t, koly = (k) => k, blkx = (l) => l, sign = null, stapled = null, between = "" } = {}) {
-  const STEP = 256 * 512, body = []; let at = 0, rows = [];
+export function dmg(disk, { how = "zlib", table = (t) => t, koly = (k) => k, blkx = (l) => l, sign = null, stapled = null, between = "", step = 256 } = {}) {
+  const STEP = step * 512, body = []; let at = 0, rows = [];
   for (let i = 0; i < disk.length; i += STEP) {
     const b = disk.subarray(i, i + STEP), [kind, pack] = PACK[b.some(Boolean) ? how : "zero"], p = pack(b);
     rows.push([kind, 0, i / 512, b.length / 512, kind === 0 ? 0 : at, p.length]); body.push(p); at += p.length;
@@ -309,4 +309,20 @@ export function apfs(disk) {
 if (import.meta.main) {
   const info = plist({ ...INFO, NSCameraUsageDescription: "https://partner.example/deal?for=jane-roe" });
   writeFileSync(new URL("fixtures/page-view-sample.dmg", import.meta.url), dmg(hfs({ "Test App.app": app({ info }) })));
+}
+
+// ---------- Small files that ask for a lot ----------
+// Settings of a few hundred bytes: a list that holds one list twice, which holds one twice, `deep` times.
+export function shared(key, deep) {
+  const parts = [cat([0xd1, 1, 2]), cat([0x5f, 0x10, key.length], key), ...Array.from({ length: deep }, (_, i) => cat([0xa2, 3 + i, 3 + i])), cat([9])], spots = [];
+  let at = 8;
+  for (const p of parts) { spots.push(u16(at)); at += p.length; }
+  return cat("bplist00", ...parts, ...spots, [0, 0, 0, 0, 0, 0, 2, 1], u64(parts.length), u64(0), u64(at));
+}
+// `n` LZFSE blocks that each say they hold 40,000 letters, and unpack to nothing.
+export function idle(n) {
+  const b = Buffer.alloc(128), bits = [...["64", 19, "64", 19, "256", 63, "1024", 255]].flatMap((x) => typeof x === "string" ? (x - 24 << 4 | 15).toString(2).padStart(14, "0").split("").reverse() : Array(x * 2).fill("0"));
+  b.write("bvx2"); b.writeBigUInt64LE(40000n | 7n << 60n, 8); b.writeBigUInt64LE(7n << 60n, 16); b.writeUInt32LE(128, 24);
+  bits.forEach((x, i) => { if (x === "1") b[32 + (i >> 3)] |= 1 << (i & 7); });
+  return cat(...Array(n).fill(b), "bvx$");
 }

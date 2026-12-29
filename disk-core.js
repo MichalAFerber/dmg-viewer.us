@@ -18,7 +18,7 @@
   "use strict";
   var C = root.SIGNCORE, U = root.UNPACK, need = C.need, view = C.view, hex = C.hex, same = C.same;
   var MB = 1 << 20;
-  var CAP = { plist: 32 * MB, tables: 256, pieces: 2000000, piece: 16 * MB, kept: 48 * MB, parts: 64, tree: 256 * MB, depth: 12, folder: 100000, extents: 200000, packed: 1024 * MB, checkpoint: 16384, map: 2000000, apps: 1000 };
+  var CAP = { plist: 32 * MB, tables: 256, pieces: 2000000, piece: 2 * MB, kept: 48 * MB, work: 8192 * MB, parts: 64, tree: 64 * MB, depth: 12, folder: 100000, extents: 200000, packed: 1024 * MB, checkpoint: 16384, map: 2000000, apps: 1000 };
 
   // A sentence the visitor can read. Any other error gets a general one from the page.
   function refuse(sentence){ var e = new Error(sentence); e.say = sentence; throw e; }
@@ -38,7 +38,8 @@
   function zeros(u){ return !u.some(function (b){ return b !== 0; }); }
 
   // ---------- The image ----------
-  async function open(blob){
+  // `live`, if there is one, throws when nobody waits for the answer anymore.
+  async function open(blob, live){
     if (blob.size < 1024) refuse(NOT);
     var head = await C.read(blob, 0, 512), tail = await C.read(blob, blob.size - 512, 512);
     if (ascii(head, 0, 8) === "encrcdsa" || ascii(tail, 504, 8) === "cdsaencr") refuse("This disk image is locked with a password. This page can’t open it.");
@@ -47,6 +48,8 @@
     var out = { signed: null, koly: tail, volume: null }, disk;
     if (ascii(tail, 0, 4) === "koly") disk = await image(blob, tail, out);
     else disk = { size: blob.size - blob.size % 512, read: function (at, n){ return C.read(blob, at, n); }, raw: true };
+    var read = disk.read;
+    if (live) disk.read = async function (at, n){ live(); return read(at, n); };
     out.volume = await parts(disk);
     return out;
   }
@@ -89,10 +92,13 @@
     });
     odd(next === big(d, 492));
 
+    // A small file can ask for the same pieces again and again. Real images need less than one pass.
+    var total = pieces.reduce(function (n, x){ return x.kind > 2 ? n + x.size : n; }, 0), work = Math.min(CAP.work, 4 * total + 4 * CAP.kept);
     var kept = new Map(), keep = 0, HOW = { 0x80000004: U.adc, 0x80000005: U.zlib, 0x80000006: U.bzip2, 0x80000007: U.lzfse, 0x80000008: U.xz };
     async function piece(x){
       var u = kept.get(x);
       if (u){ kept.delete(x); kept.set(x, u); return u; }
+      need((work -= x.size) >= 0, "too much to unpack");
       try { u = await HOW[x.kind](await C.read(blob, x.at, x.len), x.size); }
       catch (e){ if (e.name === "NotReadableError") throw e; refuse("Part of this disk image is damaged, so this page can’t read it. Download it again."); }
       kept.set(x, u); keep += u.length;
@@ -252,6 +258,7 @@
       U.lzvn(u, 0, u.length, out, 0, n);
       return out;
     }
+    if (kind & 1) need(size <= part, "a packed file is too big");
     if (kind & 1) return bytes(size ? await one(head.subarray(16), size) : new Uint8Array(0));
     need(fork, "a piece is missing");
     n = Math.ceil(size / part);
@@ -316,7 +323,7 @@
           if (r.key[2] !== which) continue;
           odd(r.key[3] === have && r.data === 64);
           var more = runs(view(r.node), r.at - 16);
-          list = list.concat(more); have += sum(more);
+          more.forEach(function (x){ list.push(x); }); have += sum(more);
           odd(more.length && list.length <= CAP.extents);
         }
       }

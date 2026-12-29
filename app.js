@@ -389,7 +389,7 @@
     if (!canRead()){ notice("This browser is too old", "It can’t unpack this kind of file. Update it, or try another browser."); return; }
     if (/\.sparsebundle$/i.test(file.name)){ notice("Can’t show this file", DISK.SPARSE); return; }   // a folder, on a Mac
     dataView.appendChild(el("p", "fx-wait", "Reading the disk image…"));
-    try { facts = await DMGCORE.open(file); }
+    try { facts = await DMGCORE.open(file, live); }
     catch (e){
       if (mine === turn) notice("Can’t show this file", e.say || (e.name === "NotReadableError" ? "The file was moved or changed. Choose it again." : "This disk image is damaged or built in an unusual way, so this page can’t read it."));
       return;

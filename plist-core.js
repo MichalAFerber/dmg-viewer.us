@@ -93,14 +93,17 @@
   // ---------- Binary ----------
   function binary(u){
     need(u.length >= 41, "cut short");
-    var d = view(u), end = u.length - 32, wide = u[end + 6], refs = u[end + 7], count = 0, seen = new Map();
+    var d = view(u), end = u.length - 32, wide = u[end + 6], refs = u[end + 7], count = 0, seen = new Map(), sizes = new Map();
     function big(p){ need(!d.getUint32(p), "too big"); return d.getUint32(p + 4); }
     function number(p, n){ var x = 0; need(p + n <= end, "cut short"); for (var i = 0; i < n; i++) x = x * 256 + u[p + i]; return x; }
     var total = big(end + 8), top = big(end + 16), table = big(end + 24);
     need(wide >= 1 && wide <= 4 && refs >= 1 && refs <= 4 && total && total <= CAP.items && top < total && table >= 9 && table + total * wide === end, "a bad list of places");
     function value(id, depth){
-      need(id < total && ++count <= CAP.items && depth < CAP.depth, "too much in one list");
+      // Lists can share parts, and a few hundred bytes can say billions of things that way. So a
+      // shared part counts in full each time.
+      need(id < total && (count += sizes.get(id) || 1) <= CAP.items && depth < CAP.depth, "too much in one list");
       if (seen.has(id)) return seen.get(id);
+      var before = count;
       var p = number(table + id * wide, wide), kind, n, out, i;
       need(p >= 8 && p < table, "a bad place");
       kind = u[p] >> 4; n = u[p++] & 15;
@@ -126,7 +129,7 @@
           out.set(name, at(n + i));
         }
       }
-      seen.set(id, out);
+      seen.set(id, out); sizes.set(id, count - before + 1);
       return out;
     }
     return value(top, 0);

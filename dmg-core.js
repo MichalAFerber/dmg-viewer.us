@@ -17,7 +17,7 @@
   "use strict";
   var C = root.SIGNCORE, D = root.DISK, P = root.PLIST, need = C.need, view = C.view, same = C.same, hex = C.hex;
   var MB = 1 << 20;
-  var CAP = { apps: 5, plist: 4 * MB, slices: 8, commands: 4096, commandBytes: 4 * MB, signature: 64 * MB, blobs: 32, ticket: 8 * MB, icon: 8 * MB, special: 16, nest: 32 };
+  var CAP = { apps: 5, plist: 4 * MB, slices: 8, commands: 4096, commandBytes: 4 * MB, signature: 16 * MB, blobs: 32, list: 32 * MB, ticket: MB, icon: 8 * MB, special: 16, nest: 32 };
   var ODD = "This app is damaged or built in an unusual way, so this page can’t read it.";
   function odd(ok){ if (!ok) D.refuse(ODD); }
 
@@ -30,8 +30,8 @@
   };
 
   // ---------- The image and what is in it ----------
-  async function open(blob){
-    var disk = await D.open(blob), v = disk.volume, facts = { blob: blob, size: blob.size, signed: disk.signed, koly: disk.koly, volume: v, name: v.name, format: v.format, top: [], apps: [], more: [] };
+  async function open(blob, live){
+    var disk = await D.open(blob, live), v = disk.volume, facts = { blob: blob, size: blob.size, signed: disk.signed, koly: disk.koly, volume: v, name: v.name, format: v.format, top: [], apps: [], more: [] };
     for (var e of await v.at(v.top)){
       var x = { name: e.name, kind: kind(e), hidden: e.hidden, to: "" };
       if (e.kind === "link") try { x.to = await v.target(e); } catch (err){ if (err.name === "NotReadableError") throw err; }
@@ -81,7 +81,7 @@
     var main = await file((await folder(inside.id, "MacOS")).id, name);
     odd(main && main.size);
     out.main = main;
-    if (signs){ odd(signs.kind === "folder"); out.list = await file(signs.id, "CodeResources"); }
+    if (signs){ odd(signs.kind === "folder"); out.list = await file(signs.id, "CodeResources"); odd(!out.list || out.list.size <= CAP.list); }
     // Old apps have a link here, to the list of files.
     var ticket = await v.child(inside.id, "CodeResources");
     if (ticket && ticket.kind !== "link"){
@@ -149,7 +149,7 @@
       odd(!out.some(function (x){ return x.cpu === one.cpu && x.sub === one.sub; }));
       out.push(one); end = at + size;
     }
-    odd(end === f.size);
+    odd(end === f.size && out.reduce(function (n, s){ return n + (s.bytes ? s.bytes.length : 0); }, 0) <= CAP.signature);
     return out;
   }
   async function slice(f, at, size, want){
