@@ -1,0 +1,13 @@
+# DMG Viewer
+
+> A viewer for Mac disk images. Drop a .dmg to see who signed the app inside, whether its main program changed after signing, whether Apple’s notarization ticket is attached, what the app can ask for, and which Macs it runs on. Everything happens in the browser; nothing is uploaded, and the app is never run.
+
+The viewer is one web page with no build step, and it works offline. Files never leave the visitor's device: no uploads, no accounts, no server-side processing. It can't say whether a file is safe.
+
+## Links
+
+- [Open the viewer](https://dmg-viewer.us/)
+- [GitHub](https://github.com/MichalAFerber/dmg-viewer.us): Source
+- [File Viewer family hub](https://file-viewer.us/): All viewers in the family
+- [Privacy Policy](https://file-viewer.us/privacy.html)
+- [Terms of Use](https://file-viewer.us/terms.html)
