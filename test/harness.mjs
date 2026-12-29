@@ -81,7 +81,7 @@ const FILES = {
 const EXT = ".dmg";
 const FACTS = [/^Test App$/m, /Version 4\.5\.6 · Mac app/, /Developer\s*Example Maker/, /Team ID\s*ABCDE12345/, /Certificate from\s*Apple/, /Ticket\s*Attached\. It names this app\./, /App ID\s*com\.example\.test/,
   /Needs\s*macOS 10\.13 or newer on Intel, or macOS 11 or newer on Apple silicon/, /Made for\s*Macs with Apple silicon or Intel/, /macOS keeps this app to its own files, the ones you open with it, and what’s listed here\./, /Camera\s*Take pictures and video\. It says: “To test the camera\.”/, /Plus 3 more, listed by name\./,
-  /Shortcut\s*Applications → \/Applications/, /Hidden\s*\.hidden/, /The disk image is unchanged since it was signed/, /Apple’s ticket\s*Attached\. It names this disk image\./, /^Main program unchanged since signed\s+This page checked only the main program\. If another file in the app was changed, this page wouldn’t know\./im];
+  /Shortcut\s*Applications → \/Applications/, /Hidden\s*\.hidden/, /The disk image is unchanged since it was signed/, /Apple’s ticket\s*Attached\. It names this disk image\./, /^Main program unchanged since signed\s+This page checked only the main program\. It didn’t check the app’s other files, so one of them could have been changed\./im];
 const EXAMPLE = [/made-up example/, /Paint Mixer/, /Example Paint Company/, /uses the camera to match a color/];
 const FIX = mkdtempSync(join(tmpdir(), "viewer-harness-"));
 const file = (name) => { const p = join(FIX, name + EXT); writeFileSync(p, FILES[name]); return p; };

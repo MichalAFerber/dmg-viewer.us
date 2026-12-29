@@ -284,7 +284,7 @@
     else if (t[1] && sig.state !== "changed") ticket.appendChild(note(t[1]));
     setBadge(part.badge, sig.state);
     part.signed.replaceWith(box); part.ticket.replaceWith(ticket); part.can.replaceWith(permissions(sig.asks, true));
-    if (named || sig.state === "adhoc") part.badge.after(note("This page checked only the main program. If another file in the app was changed, this page wouldn’t know."));
+    if (named || sig.state === "adhoc") part.badge.after(note("This page checked only the main program. It didn’t check the app’s other files, so one of them could have been changed."));
   }
 
   var KIND = { app: "App", installer: "Installer", script: "Script", shortcut: "Shortcut", folder: "Folder", file: "File", other: "Other" };
