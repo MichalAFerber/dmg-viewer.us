@@ -24,6 +24,9 @@ does. Standards are in `../tgwab-standards/DEV-STANDARDS.md`.
   it, couldn't check it, or couldn't tell. Never show part of a list, or a gray badge, as if it
   were complete. No limit in `CAP` may quietly drop something. Add each new trick to
   `test/disagree.test.mjs`.
+- macOS wins every tie. It takes a `koly` block at the start of a file, a PC list of parts in front of
+  a bare disk, the last APFS state that was written to the end, and `-macos` keys in the settings.
+- The ticket, the sandbox, and the list of requests count only once the signature holds.
 - "Changed" is an accusation. Show it only when a hash or signature fails to match.
   Anything the page can't work out is "couldn't check."
 - A file's name goes in the address only after the `#`, so it never reaches a server. A name from

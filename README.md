@@ -25,7 +25,8 @@ browser.
   the reasons the app gives.
 - **Which Macs**: the oldest macOS, and Apple silicon, Intel, or both. If the app says one macOS
   and its program was built for another, the page says so.
-- **What else is in the disk image**, hidden files included.
+- **What else is in the disk image**, hidden files included. A hidden app comes after the ones you
+  would see.
 - **Built-in example**, made up for the page. There's no sample file to download.
 - **No build and no dependencies.** It works offline, even from `file://`.
 - **Private page counts**: self-hosted, cookieless [Plausible](https://plausible.io/). It never
@@ -63,7 +64,7 @@ python3 -m http.server 8080   # then open http://localhost:8080
 Only the parts of the file that are needed are read, a piece at a time, so a large image is never
 held in memory. The page puts text from a file on the screen only as text, and the content
 security policy in [`_headers`](_headers) allows connections only to the page counter. Every size,
-count, and depth in a file is checked against a limit before it's used.
+count, and depth in a file is checked against a limit before it's used, and so is the work to unpack it.
 
 A disk image can be built so that a Mac finds one file and a page like this another, to hide
 something. So the page reads each layer only in the one form that real tools write, measured on
@@ -81,8 +82,9 @@ a way to fool them.
 - A signature says who signed an app and that it's unchanged. It doesn't say what the app does.
 - **The other files in the app aren't checked.** The signature covers a list of them, and this
   page checks the list but not each file against it. A Mac does. If a library or a helper inside the
-  app was changed, this page doesn't notice, and the badge says only "Main program unchanged since
-  signed."
+  app was changed, this page doesn't notice. The badge says only "Main program unchanged since
+  signed," and the line under it says the rest.
+- It doesn't check when a certificate runs out.
 - A browser can't ask Apple whether a certificate or a ticket was canceled, or whether there's a
   ticket that isn't attached. So "Not attached" isn't a bad sign by itself.
 - An app can ask for more than its file says once it's open, and its smaller programs can have lists of
