@@ -326,3 +326,10 @@ test("the parts of a disk, in both kinds of list", async () => {
   assert.equal(await calm(dmg(gpt([{ disk: h }]))), "unchanged");
   assert.match(await sentence(dmg(gpt([]))), /has no files that a Mac would show/);
 });
+
+test("a name from a file is shown without the letters that can't be seen", () => {
+  const { clean } = globalThis.SIGNCORE;
+  assert.equal(clean("Fire\u00adfox\u{e0041}\u{e007f}\u202e\u200b\u3164"), "Firefox");
+  assert.equal(clean("\u00ad\u{e0020}"), "");
+  assert.equal(clean("Café 👩‍💻 写真"), "Café 👩‍💻 写真");
+});

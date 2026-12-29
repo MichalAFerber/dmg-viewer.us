@@ -5,7 +5,7 @@ ticket is attached, and what the app can ask for**. It's a **viewer**: it reads 
 never opens or runs what's inside. No accounts and no uploads. Everything runs locally in your
 browser.
 
-**Live:** not yet. It will be at `https://dmg-viewer.us/`.
+**Live:** <https://dmg-viewer.us/>
 
 ![License](https://img.shields.io/badge/license-MIT-blue)
 
