@@ -232,11 +232,11 @@
   }
   // Puts one app on the page, and returns the parts that wait for the signature.
   function renderApp(app, first){
-    var title = short(app.title) || "Mac app", mark = badge(), where = app.where.length ? short(app.where.join("/"), 200) : "";
+    var title = short(app.title) || "Mac app", unseen = app.hidden ? note("This app is hidden, so you wouldn’t see it when you open the disk image.") : "", mark = badge(), where = app.where.length ? short(app.where.join("/"), 200) : "";
     if (app.bad){
       setBadge(mark, "unread");
       var lost = summary("", title, "Mac app", mark, first);
-      lost.appendChild(note(app.bad));
+      lost.append(note(app.bad), unseen);
       if (where) lost.appendChild(note("It’s in the folder “" + where + "”."));
       dataView.appendChild(lost);
       return null;
@@ -244,6 +244,7 @@
     var grid = el("div", "cert-grid"), left = el("div", "fx-col"), about, signed = section("Signed by", note("Checking…")), can = permissions(app.asks, false), ticket = section("Apple’s notarization", note("Checking…")), needs = macos(app), named = short(app.info.name, 200);
     setBadge(mark, "checking");
     dataView.append(summary(app.icon, title, version(app.info.version) + "Mac app", mark, first), grid);
+    mark.after(unseen);
     about = section("App",
       app.info.name === undefined || named !== title ? kv("Name", unknown(app.info.name)) : null,
       kv("App ID", unknown(app.info.id)), kv("Version", unknown(app.info.version)), kv("Needs", needs.value), kv("Made for", app.script ? "Couldn’t tell. It starts with a script." : macs(app)),

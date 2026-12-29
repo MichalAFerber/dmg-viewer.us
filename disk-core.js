@@ -209,15 +209,15 @@
     var apps = [], isApp = /\.app$/i;
     folders.forEach(function (x, id){
       if (!isApp.test(x.name)) return;
-      var at = x.parent, path = [], n = 0;
+      var at = x.parent, path = [], n = 0, ids = [id];
       while (at !== top){
         var up = folders.get(at);
         if (!up || ++n > 200) return;                                // in no folder a Mac shows
         if (isApp.test(up.name)) return;
-        path.unshift(up.name); at = up.parent;
+        path.unshift(up.name); ids.unshift(at); at = up.parent;
       }
       need(apps.length < CAP.apps, "too many apps");
-      apps.push({ id: id, name: x.name, path: path });
+      apps.push({ id: id, name: x.name, path: path, ids: ids });
     });
     return apps.sort(function (a, b){ return a.path.length - b.path.length || (a.name < b.name ? -1 : 1); });
   }
@@ -660,14 +660,15 @@
         out.push({ name: name, id: big(r.d, r.v, true), kind: kind === 4 ? "folder" : kind === 8 ? "file" : kind === 10 ? "link" : "other", hidden: name[0] === ".", alias: false });
         need(out.length <= CAP.folder, "too many files");
       }
-      if (id === 2 && out.length <= 1000) for (var e of out){        // what the Finder hides without a dot
-        var node = await inode(e.id), info = await note(node, "com.apple.FinderInfo"), bits = info && info.size === 32 ? view(await info.read(0, 32)).getUint16(8) : 0;
-        if (node.flags & 0x8000 || bits & 0x4000) e.hidden = true;
-        if (e.kind === "file" && bits & 0x8000) e.alias = true;
-      }
+      if (id === 2 && out.length <= 1000) for (var e of out) await marks(e);
       return out;
     }
-    return volume({ format: "APFS", name: word(a.subarray(704, 704 + Math.max(0, a.subarray(704, 960).indexOf(0)))), top: 2, folders: folders, list: list, file: async function (e){
+    async function marks(e){                                         // what the Finder hides without a dot
+      var node = await inode(e.id), info = await note(node, "com.apple.FinderInfo"), bits = info && info.size === 32 ? view(await info.read(0, 32)).getUint16(8) : 0;
+      if (node.flags & 0x8000 || bits & 0x4000) e.hidden = true;
+      if (e.kind === "file" && bits & 0x8000) e.alias = true;
+    }
+    return volume({ marks: marks, format: "APFS", name: word(a.subarray(704, 704 + Math.max(0, a.subarray(704, 960).indexOf(0)))), top: 2, folders: folders, list: list, file: async function (e){
       var node = await inode(e.id), head = await note(node, "com.apple.decmpfs");
       odd(node.mode === (e.kind === "link" ? 10 : 8) && !!head === !!(node.flags & 0x20) && !(node.flags & 0x40000000));   // the last: kept elsewhere
       if (e.kind === "link"){ var to = await note(node, "com.apple.fs.symlink"); odd(to); return to; }
@@ -688,6 +689,16 @@
     v.at = async function (id){
       if (!seen.has(id)) seen.set(id, await v.list(id));
       return seen.get(id);
+    };
+    // Whether the Finder hides an app, or a folder on the way to it.
+    v.hides = async function (app){
+      for (var i = 0, at = v.top; i < app.ids.length; at = app.ids[i++]){
+        var e = (await v.at(at)).find(function (x){ return x.id === app.ids[i]; });
+        odd(e);
+        if (v.marks) await v.marks(e);
+        if (e.hidden) return true;
+      }
+      return false;
     };
     v.child = async function (id, name){ return pick(await v.at(id), name); };
     v.target = async function (e){

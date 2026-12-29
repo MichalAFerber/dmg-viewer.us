@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 import { checkPageView } from "./page-view.mjs";
-import { INFO, app, apple, books, cert, developer, dmg, gpt, hfs, plist, ticket } from "./build-dmg.mjs";
+import { INFO, app, apple, books, cert, developer, dmg, gpt, hfs, plist, shared, ticket } from "./build-dmg.mjs";
 
 const ROOT = process.cwd();
 const PORT = Number(process.env.PORT) || 8099;
@@ -74,6 +74,7 @@ const FILES = {
   signed: SIGNED, changed: disk({ "Test App.app": over(marked, { MacOS: { "Test App": main } }) }), image: IMAGE, unsigned: disk({ "Test App.app": app({ sign: null }) }), adhoc: disk({ "Test App.app": app() }),
   typed: disk({ "Test App.app": app({ who: anyone, bag: [] }) }), bare: disk({ "Test App.app": good }), other: disk({ "Test App.app": over(good, { CodeResources: ticket(A, books(app())) }) }), covered: disk({ "Test App.app": good }, { sign: { who, bag }, stapled: (b) => ticket(A, [...b, ...books(good)]) }),
   older: disk({ "Test App.app": app({ who, bag, slices: [{ min: "12.0" }], info: plist({ ...INFO, LSMinimumSystemVersion: "10.13" }) }) }), silent: disk({ "Test App.app": app({ who, bag, own: null, info: plist({ CFBundleExecutable: "Test App" }) }) }),
+  hidden: disk({ ".Acme.app": good, "Zoo.app": app({ sign: null }) }), bomb: disk({ "Test App.app": app({ who, bag, sign: { second: null, xml: (() => { const x = Buffer.concat([Buffer.from("fade717100000000", "hex"), shared("aaaa", 40)]); x.writeUInt32BE(x.length, 4); return x; })() } }) }),
   installer: disk({ "Setup.pkg": Buffer.from("x") }), empty: disk({ "Read me.txt": Buffer.from("x") }), odd: disk({ "Bad.app": { Contents: {} }, "Test App.app": good }), many: disk(Object.fromEntries(Array.from({ length: 7 }, (_, i) => [`App ${i}.app`, { Contents: {} }]))),
   rude: disk({ ["a" + rude.replace("/", "") + ".app"]: RUDE, ["W".repeat(200)]: Buffer.from("x") }), broken: Buffer.from("hello ".repeat(500)), locked: readFileSync(join(ROOT, "test/fixtures/mac/locked.dmg")), mac: readFileSync(join(ROOT, "test/fixtures/mac/apfs-ULFO.dmg")),
 };
@@ -194,6 +195,9 @@ await shows("unsigned", "not signed", "Not signed," + GRAY, /Nobody signed this 
 await shows("adhoc", "signed by nobody", "Signed without a name," + GRAY, /signed, but without a name/);
 await shows("older", "two answers for the oldest macOS", SAME, /Needs\s*macOS 12 or newer/, /The app says macOS 10\.13, but its main program was built for macOS 12\./, /needs Apple’s Rosetta/);
 await shows("silent", "an app that says little", SAME, /App ID\s*Couldn’t tell|This page found no requests in this app\./, /The app doesn’t say which macOS it needs\./, /macOS doesn’t keep this app to its own files\./);
+await shows("hidden", "a signed app that's hidden, beside one that isn't signed", "Not signed," + GRAY, /^Zoo$/m, /This app is hidden, so you wouldn’t see it when you open the disk image\./);
+check("and the one a visitor would open comes first", text.indexOf("Zoo") < text.indexOf("Acme") && (await pf.textContent("#dataView h1")) === "Zoo", text);
+await shows("bomb", "settings that say billions of things", "Signature not checked," + GRAY, /This page couldn’t check the signature\./);
 await shows("installer", "only an installer", "null", /This disk image has an installer and no app\. This page can’t read installers\./, /Installer\s*Setup\.pkg/);
 await shows("empty", "no app", "null", /This page found no app in this disk image\./);
 await shows("odd", "one app that can't be read, beside one that can", "Not checked," + GRAY, /This app is damaged or built in an unusual way/, /Example Maker/);
@@ -222,6 +226,14 @@ await pf.setInputFiles("#fileInput", file("signed"));
 await pf.evaluate(() => { document.getElementById("btnClear").click(); });
 await pf.waitForTimeout(300);
 check("Clear during reading leaves the start page", await pf.evaluate(() => document.getElementById("dataView").hidden && !document.querySelector(".cert-badge")));
+
+await pf.setInputFiles("#fileInput", file("signed"));
+await pf.setInputFiles("#fileInput", file("unsigned")); await settled(pf); await pf.waitForTimeout(300);
+check("a second file, opened at once, is the one shown", String(await badge()) === "Not signed," + GRAY && !/Example Maker|unchanged/i.test(await words(pf)), await words(pf));
+await pf.setInputFiles("#fileInput", file("signed")); await settled(pf);
+await pf.setInputFiles("#fileInput", file("broken")); await settled(pf);
+check("nothing of the last file is left beside an error", await pf.evaluate(() => !document.querySelector(".cert-badge")) && !/Test App|Example Maker/.test(await words(pf)), await words(pf));
+await pf.evaluate(() => { document.getElementById("btnClear").click(); });
 
 // -- the example, from the keyboard alone
 await pf.focus("#btnExample");

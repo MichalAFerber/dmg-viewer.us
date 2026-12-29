@@ -212,6 +212,10 @@ test("an app with things where they don't belong", async () => {
   await each([
     ["a second app layout", image({ ...good, "Info.plist": evil.Contents["Info.plist"], "Test App": evil.Contents.MacOS["Test App"] })], ["versions", image({ ...good, Versions: { A: {} } })], ["a loose file", image({ ...good, "run.sh": Buffer.from("x") })],
   ], appRefused);
+  // A hidden app doesn't come before one that a visitor would open.
+  const flag = { edit: (l) => { for (const r of l) if (r.name === "Acme.app" && r.parent === 2) r.data.writeUInt16BE(0x4000, 56); return l; } };
+  for (const [what, tree_, o] of [["by its name", { ".Acme.app": good, "Zoo.app": evil }], ["by a mark", { "Acme.app": good, "Zoo.app": evil }, flag], ["by its folder", { ".x": { "Acme.app": good }, Apps: { More: { "Zoo.app": evil } } }]])
+    assert.deepEqual((await facts(dmg(hfs(tree_, o)))).apps.map((a) => [a.title.replace(".", ""), a.hidden]), [["Zoo", false], ["Acme", true]], what);
   // an app inside an app belongs to it
   const f = await facts(image(with_({ Helpers: { "Inner.app": evil } })));
   assert.deepEqual(f.apps.map((a) => a.title), ["Test App"]);

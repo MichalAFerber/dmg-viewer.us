@@ -37,9 +37,11 @@
       if (e.kind === "link") try { x.to = await v.target(e); } catch (err){ if (err.name === "NotReadableError") throw err; }
       facts.top.push(x);
     }
-    for (var a of v.apps){
+    // The apps that a visitor would see come first. A hidden one must not stand in for them.
+    for (var h of v.apps) h.hidden = await v.hides(h);
+    for (var a of v.apps.filter(function (x){ return !x.hidden; }).concat(v.apps.filter(function (x){ return x.hidden; }))){
       if (facts.apps.length === CAP.apps){ facts.more.push(a.name); continue; }
-      var one = { title: a.name.replace(/\.app$/i, ""), where: a.path, bad: null };
+      var one = { title: a.name.replace(/\.app$/i, ""), where: a.path, hidden: a.hidden, bad: null };
       try { Object.assign(one, await app(v, a)); }
       catch (err){
         if (err.name === "NotReadableError") throw err;
