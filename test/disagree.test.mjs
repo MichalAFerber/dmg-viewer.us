@@ -4,7 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { APFS, INFO, INTEL, OWN, SILICON, app, apfs, apm, apple, codeDirectory, developer, dmg, entitlementsDer, entitlementsXml, fat, gpt, hfs, le32, plist, program, records, u32, unpack } from "./build-dmg.mjs";
+import { APFS, INFO, INTEL, OWN, SILICON, app, apfs, apm, apple, codeDirectory, developer, dmg, entitlementsDer, entitlementsXml, fat, gpt, hfs, le32, plist, program, records, ticket, u32, unpack } from "./build-dmg.mjs";
 import { calm, facts, sentence } from "./load.mjs";
 
 const { DMGCORE } = globalThis;
@@ -273,6 +273,22 @@ test("parts of a signature out of place", async () => {
   ], says);
   const f = await facts(main(part({ sign: { ...how, second: entitlementsDer({}) } })));
   assert.deepEqual([f.apps[0].asks.partial, f.apps[0].asks.box], [true, undefined], "and then this page can't say what it asks for");
+});
+test("a program with the signature of another, and Apple's ticket for that one", async () => {
+  // The real signature, copied whole onto a longer program. The ticket names the signature's hash.
+  const real = part(), other_ = Buffer.from(part({ length: 10000 })), sig = real.subarray(9000), all = [];
+  for (let i = sig.indexOf(u32(0xfade0c02)); i >= 0; i = sig.indexOf(u32(0xfade0c02), i + 4)) all.push(sig.subarray(i, i + sig.readUInt32BE(i + 4)));
+  sig.copy(other_, 10000);
+  const pass = ticket(A, all), on = async (m, o = {}, t = pass) => { const f = await facts(image(with_({ MacOS: { "Test App": m }, ...(t && { CodeResources: t }) }), o)); return DMGCORE.sign(f, f.apps[0]); };
+  let s = await on(real);
+  assert.deepEqual([s.state, s.ticket, s.asks.box, s.asks.partial], ["unchanged", "match", true, false]);
+  s = await on(other_);
+  assert.deepEqual([s.state, s.ticket], ["unchecked", "unread"], "the ticket isn't for this program");
+  assert.deepEqual([s.asks.box, s.asks.partial, s.asks.items.length > 0], [undefined, true, true], "and nobody knows whether a Mac would go by the list");
+  s = await on(other_, { stapled: pass }, null);
+  assert.deepEqual([s.state, s.ticket], ["unchecked", "unread"], "nor is the one on the disk image");
+  s = await on(part({ sign: null }));
+  assert.deepEqual([s.state, s.ticket], ["unsigned", "other"], "a ticket beside a program with no signature isn't left out");
 });
 test("the last macOS version comes from the right program", async () => {
   const f = await facts(main(fat([part({ min: "10.13" }), part({ ...arm, min: "15.0" })])));

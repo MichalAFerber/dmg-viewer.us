@@ -68,7 +68,7 @@ test("what this page can't open gets a sentence of its own", async () => {
 
 test("signed by a developer Apple knows", async () => {
   const [f, sig, img] = await both(image(signed(), { Applications: { link: "/Applications" }, ".hidden": Buffer.from("x"), "Install.pkg": Buffer.from("x"), "go.command": Buffer.from("x"), Folder: { "a.txt": Buffer.from("x") } }));
-  assert.deepEqual(sig, { state: "unchanged", trust: "developer", name: "Example Maker", team: "ABCDE12345", ticket: "none" });
+  assert.deepEqual(sig, { state: "unchanged", trust: "developer", name: "Example Maker", team: "ABCDE12345", ticket: "none", asks: f.apps[0].asks });
   assert.equal(img.state, "unsigned");
   assert.deepEqual(f.top.map((x) => [x.kind, x.name, x.hidden, x.to]).sort((a, b) => a[1] < b[1] ? -1 : 1), [["file", ".hidden", true, ""], ["shortcut", "Applications", false, "/Applications"], ["folder", "Folder", false, ""], ["installer", "Install.pkg", false, ""], ["app", "Test App.app", false, ""], ["script", "go.command", false, ""]]);
 });

@@ -492,7 +492,16 @@
   var ORDER = ["changed", "unchecked"];
   function worst(states){ return ORDER.find(function (x){ return states.indexOf(x) >= 0; }) || (states.every(function (x){ return x === states[0]; }) ? states[0] : "unchecked"); }
 
+  // A ticket or a list of what the app can ask for counts only if the signature holds. If not, the
+  // ticket may be for another program, and nobody knows what the list is worth.
   async function sign(facts, app, progress){
+    var out = await verdict(facts, app, progress), holds = /^(unchanged|adhoc|unsigned)$/.test(out.state);
+    out.asks = holds || app.bad ? app.asks : Object.assign({}, app.asks, { box: undefined, partial: true });
+    if (out.state === "unchecked" && (out.ticket !== "none" || app.ticket)) out.ticket = "unread";
+    if (out.state === "unsigned" && app.ticket) out.ticket = "other";
+    return out;
+  }
+  async function verdict(facts, app, progress){
     var out = { state: "unchecked", trust: "none", name: "", team: "", ticket: "none" }, list = app.program;
     if (app.bad || !list) return out;
     if (list.every(function (s){ return !s.seal; })){ out.state = "unsigned"; return out; }

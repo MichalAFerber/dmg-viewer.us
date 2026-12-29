@@ -212,11 +212,12 @@
     if (blank) out.notes.push("The app doesn’t say which macOS it needs. This comes from its main program.");
     return out;
   }
-  function permissions(app){
-    var a = app.asks, box = section("What it can ask for");
-    if (a.partial) box.appendChild(note("This page couldn’t read the list in the app’s signature, so this may not be all."));
-    if (a.box === true) box.appendChild(note("macOS keeps this app to its own files and the ones you open with it."));
-    if (a.box === false) box.appendChild(note("macOS doesn’t keep this app to its own files. It can read and change most of yours. For some folders, such as Documents, macOS asks you first."));
+  // `checked` once the signature was checked. Until then, nobody knows what the list is worth.
+  function permissions(a, checked){
+    var box = section("What it can ask for");
+    if (a.partial) box.appendChild(note("This page couldn’t check the list in the app’s signature, so this may not be all."));
+    if (checked && a.box === true) box.appendChild(note("macOS keeps this app to its own files, the ones you open with it, and what’s listed here."));
+    if (checked && a.box === false) box.appendChild(note("macOS doesn’t keep this app to its own files. It can read and change most of yours. For some folders, such as Documents, macOS asks you first."));
     a.items.forEach(function(x){ box.appendChild(ask(x.title, x.text, x.reasons)); });
     if (!a.items.length && !a.rest.length) box.appendChild(note("This page found no requests in this app."));
     if (a.rest.length){
@@ -240,7 +241,7 @@
       dataView.appendChild(lost);
       return null;
     }
-    var grid = el("div", "cert-grid"), left = el("div", "fx-col"), about, signed = section("Signed by", note("Checking…")), ticket = section("Apple’s notarization", note("Checking…")), needs = macos(app), named = short(app.info.name, 200);
+    var grid = el("div", "cert-grid"), left = el("div", "fx-col"), about, signed = section("Signed by", note("Checking…")), can = permissions(app.asks, false), ticket = section("Apple’s notarization", note("Checking…")), needs = macos(app), named = short(app.info.name, 200);
     setBadge(mark, "checking");
     dataView.append(summary(app.icon, title, version(app.info.version) + "Mac app", mark, first), grid);
     about = section("App",
@@ -249,13 +250,13 @@
       kv("In the folder", where));
     needs.notes.forEach(function(n){ about.appendChild(note(n)); });
     if ((app.program || []).length === 1 && app.program[0].name === "Intel") about.appendChild(note("A Mac with Apple silicon needs Apple’s Rosetta to run it."));
-    left.append(signed, ticket, about); grid.append(left, permissions(app));
-    return { badge: mark, signed: signed, ticket: ticket };
+    left.append(signed, ticket, about); grid.append(left, can);
+    return { badge: mark, signed: signed, ticket: ticket, can: can };
   }
   var NOTE = {
-    developer: "Apple gave this developer the certificate. This page checked that with Apple’s own key. It can’t tell whether Apple has canceled the certificate since. A signature says who signed an app, not what it does.",
+    developer: "Apple gave this developer the certificate. This page checked that with Apple’s own key. It didn’t check whether the certificate has run out, and it can’t tell whether Apple has canceled it. A signature says who signed an app, not what it does.",
     apple: "Apple gave out this certificate, but not for sharing apps this way. Macs may refuse to open the app.",
-    none: "Apple didn’t give out this certificate, so anyone could have typed this name. macOS warns about apps like this.",
+    none: "This page couldn’t trace this certificate to Apple, so anyone could have typed this name. macOS warns about apps like this.",
     changed: "This app was changed after it was signed. Don’t open it. Get a new copy from its maker.",
     unsigned: "Nobody signed this app, so it doesn’t show who made it. macOS warns about apps like this.",
     adhoc: "This app is signed, but without a name, so it doesn’t show who made it. macOS warns about apps like this.",
@@ -276,12 +277,13 @@
     var box = section("Signed by"), named = sig.state === "unchanged", t = TICKET[sig.ticket], ticket = section("Apple’s notarization");
     if (named) signer(sig).forEach(function(r){ if (r) box.appendChild(r); });
     box.appendChild(note(app.script ? "This app starts with a script and not a program. This page can’t check how a script was signed." : NOTE[named ? sig.trust : sig.state]));
-    if (named || sig.state === "adhoc") box.appendChild(note("This page checked the main program, the settings, and the list of what it can ask for. It didn’t check the other files in the app."));
+    if (named || sig.state === "adhoc") box.appendChild(note("With the main program, this page checked the app’s settings and the list of what it can ask for."));
     ticket.appendChild(kv("Ticket", sig.state === "changed" && /match|image/.test(sig.ticket) ? "The ticket is for the app before it was changed." : t[0]));
     if (sig.ticket === "none" && (sig.state === "unsigned" || sig.state === "adhoc" || named && sig.trust !== "developer")) ticket.appendChild(note("Apple gives a ticket only to apps signed with its Developer ID certificate, and this one isn’t."));
     else if (t[1] && sig.state !== "changed") ticket.appendChild(note(t[1]));
     setBadge(part.badge, sig.state);
-    part.signed.replaceWith(box); part.ticket.replaceWith(ticket);
+    part.signed.replaceWith(box); part.ticket.replaceWith(ticket); part.can.replaceWith(permissions(sig.asks, true));
+    if (named || sig.state === "adhoc") part.badge.after(note("This page checked only the main program. If another file in the app was changed, this page wouldn’t know."));
   }
 
   var KIND = { app: "App", installer: "Installer", script: "Script", shortcut: "Shortcut", folder: "Folder", file: "File", other: "Other" };
@@ -322,7 +324,7 @@
     if (sig.state === "unchanged") signer(sig).forEach(function(r){ if (r) box.appendChild(r); });
     if (sig.state === "unchanged" && sig.ticket !== "none") box.appendChild(kv("Apple’s ticket", t.replace("this app", "this disk image")));
     if (IMAGE[sig.state]) box.appendChild(note(IMAGE[sig.state]));
-    if (sig.state === "unchanged" && sig.trust === "none") box.appendChild(note("Apple didn’t give out this certificate, so anyone could have typed this name."));
+    if (sig.state === "unchanged" && sig.trust === "none") box.appendChild(note("This page couldn’t trace this certificate to Apple, so anyone could have typed this name."));
     old.replaceWith(box);
   }
 
@@ -399,7 +401,7 @@
     for (var i = 0; i < parts.length; i++){
       if (!parts[i]) continue;
       try { sig = await DMGCORE.sign(facts, facts.apps[i], percent(parts[i].badge)); }
-      catch (e){ sig = { state: "unchecked", ticket: "unread" }; }
+      catch (e){ sig = { state: "unchecked", ticket: "unread", asks: Object.assign({}, facts.apps[i].asks, { box: undefined, partial: true }) }; }
       if (mine !== turn) return;
       renderSignature(parts[i], facts.apps[i], sig);
     }
@@ -421,7 +423,7 @@
     syncLinkName("");
     startView("Example");
     var part = renderApp(EXAMPLE.facts.apps[0], true), image = renderImage(EXAMPLE.facts, false);
-    renderSignature(part, EXAMPLE.facts.apps[0], EXAMPLE.app); renderImageSignature(image, EXAMPLE.facts, EXAMPLE.image);
+    renderSignature(part, EXAMPLE.facts.apps[0], Object.assign({ asks: EXAMPLE.facts.apps[0].asks }, EXAMPLE.app)); renderImageSignature(image, EXAMPLE.facts, EXAMPLE.image);
     dataView.prepend(el("p", "fx-example", "This is a made-up example. There is no such app."));
   }
   function readFile(file){

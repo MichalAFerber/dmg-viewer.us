@@ -79,8 +79,8 @@ const FILES = {
 };
 const EXT = ".dmg";
 const FACTS = [/^Test App$/m, /Version 4\.5\.6 · Mac app/, /Developer\s*Example Maker/, /Team ID\s*ABCDE12345/, /Certificate from\s*Apple/, /Ticket\s*Attached\. It names this app\./, /App ID\s*com\.example\.test/,
-  /Needs\s*macOS 10\.13 or newer on Intel, or macOS 11 or newer on Apple silicon/, /Made for\s*Macs with Apple silicon or Intel/, /macOS keeps this app to its own files/, /Camera\s*Take pictures and video\. It says: “To test the camera\.”/, /Plus 3 more, listed by name\./,
-  /Shortcut\s*Applications → \/Applications/, /Hidden\s*\.hidden/, /The disk image is unchanged since it was signed/, /Apple’s ticket\s*Attached\. It names this disk image\./, /It didn’t check the other files in the app\./];
+  /Needs\s*macOS 10\.13 or newer on Intel, or macOS 11 or newer on Apple silicon/, /Made for\s*Macs with Apple silicon or Intel/, /macOS keeps this app to its own files, the ones you open with it, and what’s listed here\./, /Camera\s*Take pictures and video\. It says: “To test the camera\.”/, /Plus 3 more, listed by name\./,
+  /Shortcut\s*Applications → \/Applications/, /Hidden\s*\.hidden/, /The disk image is unchanged since it was signed/, /Apple’s ticket\s*Attached\. It names this disk image\./, /^Main program unchanged since signed\s+This page checked only the main program\. If another file in the app was changed, this page wouldn’t know\./im];
 const EXAMPLE = [/made-up example/, /Paint Mixer/, /Example Paint Company/, /uses the camera to match a color/];
 const FIX = mkdtempSync(join(tmpdir(), "viewer-harness-"));
 const file = (name) => { const p = join(FIX, name + EXT); writeFileSync(p, FILES[name]); return p; };
@@ -185,10 +185,11 @@ const shows = async (name, what, state, ...want) => { await choose(pf, name); te
 await shows("bare", "no ticket", SAME, /Ticket\s*Not attached/, /That doesn’t mean something is wrong\. Apple may still have a ticket for this app\./, /Nobody signed the disk image itself\./);
 await shows("covered", "a ticket with the disk image", SAME, /Attached to the disk image\. It names this app\./);
 await shows("other", "someone else's ticket", SAME, /Attached, but it doesn’t name this app\./);
-await shows("typed", "a certificate that anyone can make", SAME, /Name typed\s*Typed By Anyone/, /Apple didn’t give out this certificate, so anyone could have typed this name\./);
+await shows("typed", "a certificate that anyone can make", SAME, /Name typed\s*Typed By Anyone/, /This page couldn’t trace this certificate to Apple, so anyone could have typed this name\./);
 check("and Apple isn't said to vouch for it", !/Certificate from/.test(text) && !/Team ID/.test(text), text);
 await shows("changed", "one changed byte in the program", "Changed after signing," + RED, /This app was changed after it was signed\. Don’t open it\./, /The ticket is for the app before it was changed\./);
 check("and no name is shown for it", !/Example Maker/.test(text), text);
+check("nor what macOS would let it do", !/macOS (keeps|doesn’t keep) this app/.test(text) && /This page couldn’t check the list in the app’s signature/.test(text), text);
 await shows("unsigned", "not signed", "Not signed," + GRAY, /Nobody signed this app/, /Apple gives a ticket only to apps signed with its Developer ID certificate/);
 await shows("adhoc", "signed by nobody", "Signed without a name," + GRAY, /signed, but without a name/);
 await shows("older", "two answers for the oldest macOS", SAME, /Needs\s*macOS 12 or newer/, /The app says macOS 10\.13, but its main program was built for macOS 12\./, /needs Apple’s Rosetta/);
