@@ -100,6 +100,10 @@ test("HFS+: a record that a Mac wouldn't find, or would find elsewhere", async (
     ["a leaf that says another is next", nodes((b) => b.writeUInt32BE(0, 4096))],
     ["an index that points at the wrong leaf", nodes((b) => { const top = b.readUInt32BE(14 + 2), at = b.readUInt16BE(top * 4096 + 4094), len = b.readUInt16BE(top * 4096 + at); b.writeUInt32BE(2, top * 4096 + at + 2 + len); })],
     ["an index with another key than its leaf", nodes((b) => { const top = b.readUInt32BE(16), at = b.readUInt16BE(top * 4096 + 4092); b.writeUInt32BE(1, top * 4096 + at + 2); })],
+    ["an index with a later name than its leaf, so that a search goes past it", dmg(hfs({ ...tree, ...Object.fromEntries("abcdefghijk".split("").map((x) => [x + ".txt", Buffer.from(x)])) }, { nodes: (b) => {
+      const top = b.readUInt32BE(16) * 4096, at = Array.from({ length: b.readUInt16BE(top + 10) }, (x, i) => top + b.readUInt16BE(top + 4094 - 2 * i)).findLast((k) => b.readUInt32BE(k + 2) === 2 && b.readUInt16BE(k + 6));
+      b.writeUInt16BE(0x7a, at + 8); return b; } }))],
+    ["short keys, which a Mac reads another way", nodes((b) => b.writeUInt16BE(37, 34))], ["no mark for long keys", nodes((b) => b.writeUInt32BE(4, 52))], ["no mark for keys of any length", nodes((b) => b.writeUInt32BE(2, 52))],
     ["a count that's too low", nodes((b) => b.writeUInt32BE(5, 14 + 6))],
     ["not put away properly", dmg(hfs(tree, { header: (h) => { h.writeUInt32BE(0, 4); } }))],
     ["work left to finish", journal(1)], ["a list of work that isn't there", journal(0, "XXXX")], ["work kept on another disk", journal(0, "xLNJ", 2)],

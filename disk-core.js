@@ -324,9 +324,9 @@
       return stream(disk, unit, list, size);
     }
     var spill = null;
-    spill = await tree(await fork(d, 192, 3, 0), function (n, p, len){ odd(len === 10); return [view(n).getUint32(p + 4), 0, n[p + 2], view(n).getUint32(p + 8)]; }, state);
+    spill = await tree(await fork(d, 192, 3, 0), 10, function (n, p, len){ odd(len === 10); return [view(n).getUint32(p + 4), 0, n[p + 2], view(n).getUint32(p + 8)]; }, state);
     var binary = false, ids = new Set(), folders = new Map(), top = null;
-    var names = await tree(await fork(d, 272, 4, 0), function (n, p, len, head){
+    var names = await tree(await fork(d, 272, 4, 0), 516, function (n, p, len, head){
       var v = view(n), size = v.getUint16(p + 6);
       odd(len === 6 + size * 2 && size <= 255);
       if (head) binary = head.getUint8(51) === 0xbc;
@@ -342,7 +342,7 @@
       else if (kind === 1) folders.set(id, { parent: r.key[0], name: r.key[4] });
     });
     odd(top !== null && (plus ? !binary : true));
-    var notes = big(d, 352) ? await tree(await fork(d, 352, 8, 0), function (n, p){
+    var notes = big(d, 352) ? await tree(await fork(d, 352, 8, 0), 266, function (n, p){
       var v = view(n), size = v.getUint16(p + 12);
       return [v.getUint32(p + 4), 0, 0, v.getUint32(p + 8), new TextDecoder("utf-16be", { ignoreBOM: true }).decode(n.subarray(p + 14, p + 14 + size * 2))];
     }, state) : null;
@@ -394,8 +394,11 @@
   }
   // Reads a whole tree once, to see that every record is where a search would look for it.
   // Then all(id) gives the records that start with this number.
-  async function tree(file, key, state, each){
+  // `longest` is the longest key it may have.
+  async function tree(file, longest, key, state, each){
     var head = await file.read(0, 512), h = view(head), size = h.getUint16(32), depth = h.getUint16(14), leaves = [], before = null, last = 0, records = 0, count2 = 0;
+    var marks = h.getUint32(52);                                     // how a Mac steps from one record to the next
+    odd(h.getUint16(34) === longest && marks & 2 && (longest < 516 || marks & 4));
     odd(size >= 512 && size <= 32768 && !(size & size - 1) && head[8] === 1 && !(file.size % size) && h.getUint32(36) === file.size / size && depth <= CAP.depth);
     if (depth) await walk(h.getUint32(16), depth, null, 0);
     else odd(!h.getUint32(16) && !h.getUint32(20));
@@ -423,7 +426,7 @@
       count(size, state);
       odd(at && ++count2 <= file.size / size && height >= 1);
       var n = await file.read(at * size, size), v = view(n), list = read(n, height);
-      odd(!floor || compare(floor, list[0].key) <= 0 || floor[4] !== undefined && floor[0] === list[0].key[0]);
+      odd(!floor || floor.every(function (x, i){ return x === list[0].key[i]; }));   // an index says how each of its nodes starts
       if (height > 1){
         for (var i = 0; i < list.length; i++){
           odd(list[i].data === 4 && (!i || compare(list[i - 1].key, list[i].key) < 0));
