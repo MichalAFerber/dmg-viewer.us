@@ -24,7 +24,7 @@ export const plist = (x) => Buffer.from(`<?xml version="1.0" encoding="UTF-8"?>\
 const text = (s) => der(0x0c, Buffer.from(s)), box = (id, body, critical) => seq(oid(id), ...(critical ? [der(1, [255])] : []), oct(body));
 const naming = (parts) => seq(...parts.map(([id, s]) => set(seq(oid(id), text(s)))));
 let serial = 100;
-export const CA = box("2.5.29.19", seq(der(1, [255])), true), NOT_CA = box("2.5.29.19", seq(), true);
+export const CA = box("2.5.29.19", seq(der(1, [255])), true), FOR_CODE = box("2.5.29.37", seq(oid("1.3.6.1.5.5.7.3.3")), true), NOT_CA = box("2.5.29.19", seq(), true);
 const mark = (id) => box(id, NULL);
 export function cert(names, by, { type = "rsa", more = [] } = {}) {
   const { privateKey: key, publicKey } = type === "rsa" ? crypto.generateKeyPairSync("rsa", { modulusLength: 2048 }) : crypto.generateKeyPairSync("ec", { namedCurve: type });
@@ -34,7 +34,7 @@ export function cert(names, by, { type = "rsa", more = [] } = {}) {
   return { ...me, issuer: up.subject, cert: seq(tbs, how, der(3, cat([0], crypto.sign("sha256", tbs, up.key)))) };
 }
 const CN = "2.5.4.3", OU = "2.5.4.11";
-export const developer = (name, team, by, more = [mark("1.2.840.113635.100.6.1.13"), NOT_CA]) => cert([["0.9.2342.19200300.100.1.1", team], [CN, `Developer ID Application: ${name} (${team})`], [OU, team], ["2.5.4.10", name]], by, { more });
+export const developer = (name, team, by, more = [mark("1.2.840.113635.100.6.1.13"), FOR_CODE, NOT_CA]) => cert([["0.9.2342.19200300.100.1.1", team], [CN, `Developer ID Application: ${name} (${team})`], [OU, team], ["2.5.4.10", name]], by, { more });
 // Our own stand-in for Apple: two roots, and what each one makes.
 export function apple() {
   const root = cert([[CN, "Test Root"]], null, { more: [CA] }), mid = cert([[CN, "Test Developer ID"]], root, { more: [CA, mark("1.2.840.113635.100.6.2.6")] });

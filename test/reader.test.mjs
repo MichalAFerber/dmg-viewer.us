@@ -5,7 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { readFileSync } from "node:fs";
-import { CA, INFO, NOT_CA, OWN, SILICON, app, apple, books, cert, developer, dmg, entitlementsXml, gpt, hfs, owned, pieces, plist, program, ticket } from "./build-dmg.mjs";
+import { CA, FOR_CODE, INFO, NOT_CA, OWN, SILICON, app, apple, books, cert, developer, dmg, entitlementsXml, gpt, hfs, owned, pieces, plist, program, ticket } from "./build-dmg.mjs";
 import { calm, facts, sentence } from "./load.mjs";
 
 const mac = (name) => readFileSync(new URL("fixtures/mac/" + name, import.meta.url));
@@ -90,7 +90,10 @@ test("who gave out the certificate", async () => {
   const by = async (one, list = bag) => { const s = (await both(image(app({ who: Object.assign(one, { team: "ABCDE12345" }), bag: list }))))[1]; return [s.state, s.trust, s.name]; };
   const names = [["2.5.4.3", "Developer ID Application: Example Maker (ABCDE12345)"], ["2.5.4.11", "ABCDE12345"]];
   assert.deepEqual(await by(developer("Example Maker", "ABCDE12345", A.mid)), ["unchanged", "developer", "Example Maker"]);
-  assert.deepEqual(await by(cert(names, A.mid)), ["unchanged", "apple", names[0][1]], "one that isn't for sharing apps");
+  assert.deepEqual(await by(cert(names, A.mid, { more: [FOR_CODE] })), ["unchanged", "apple", names[0][1]], "one that isn't for sharing apps");
+  const pay = [["2.5.4.3", "Merchant ID: merchant.example"], names[1]];
+  assert.equal((await by(cert(pay, A.mid)))[0], "unchecked", "one that says no use");
+  assert.equal((await by(cert(pay, A.mid, { more: [NOT_CA] })))[0], "unchecked", "nor one for payments, which a Mac wouldn't take");
   assert.deepEqual(await by(cert(names, null), []), ["unchanged", "none", names[0][1]], "made by its owner");
   // someone else's "Apple", down to the names
   const B = apple();

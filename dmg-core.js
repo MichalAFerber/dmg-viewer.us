@@ -402,6 +402,11 @@
     }
     return null;
   }
+  // Apple gives out certificates for many uses, such as payments. A Mac takes only one for code.
+  function signsCode(cert){
+    var use = extra(cert).get("2.5.29.37");
+    return !!use && C.kids(C.der(use)).some(function (n){ return C.oid(n) === "1.3.6.1.5.5.7.3.3"; });
+  }
   function field(cert, id){
     var found = [];
     C.kids(C.der(cert.subjectRaw)).forEach(function (set){ C.kids(set).forEach(function (pair){ var k = C.kids(pair); if (C.oid(k[0]) === id) found.push(new TextDecoder().decode(C.body(k[1]))); }); });
@@ -424,6 +429,7 @@
     if (!up) return out;
     out.trust = "apple"; out.name = field(who.cert, "2.5.4.3"); out.team = field(who.cert, "2.5.4.11");
     if (!/^[A-Z0-9]{10}$/.test(out.team) || first.team && first.team !== out.team) return none;
+    if (!signsCode(who.cert)) return none;
     if (extra(who.cert).has(DEVELOPER) && extra(up).has(DEVELOPERS)){
       out.trust = "developer";
       out.name = out.name.replace(/^Developer ID Application: /, "").replace(" (" + out.team + ")", "");
