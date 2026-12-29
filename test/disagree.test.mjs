@@ -51,6 +51,9 @@ test("the image: where its pieces are", async () => {
     ["a word where there is none", dmg(h, { koly: (k) => (k[260] = 1, k) })],
   ], refused);
   await refused(dmg(h, { table: (t) => step(t, first(t), (r) => (r[5] -= 9, r)) }), /^Part of this disk image is damaged, so this page can’t read it\. Download it again\.$/, "a piece that's cut short");
+  // The last block put first, in front of a bare disk. macOS 27.3 goes by it, and opens the other disk.
+  const front = (() => { const two = dmg(e), k = Buffer.from(two.subarray(two.length - 512)), all = Buffer.concat([h, two.subarray(0, -512)]); set64(k, 24, h.length); set64(k, 216, h.length + Number(k.readBigUInt64BE(216))); k.copy(all); return all; })();
+  await each([["the last block at the start", front], ["and something after the end", Buffer.concat([front, Buffer.alloc(512)])]], refused);
   // a disk that starts like a bare one, inside an image: a Mac reads the list at the end, and so does this page
   const both = Buffer.concat([e, dmg(h)]);
   assert.notEqual(await calm(both), "unchanged");
@@ -61,7 +64,11 @@ test("the disk: which part holds the files", async () => {
   assert.equal(await calm(dmg(gpt([{ disk: h }]))), "unchanged");
   assert.equal(await calm(dmg(apm([{ disk: h }]))), "unchanged");
   assert.equal(await calm(dmg(apm([{ disk: h }], { unit: 2048 }))), "unchanged");
+  // A list of parts made for PCs, in front of a bare disk. macOS 27.3 goes by it, and opens the other disk.
+  const pc = (d) => { const b = Buffer.concat([d, e]); b[450] = 0xaf; le32(d.length / 512, e.length / 512).copy(b, 454); b[510] = 0x55; b[511] = 0xaa; return b; };
   await each([
+    ["a list for PCs in front", dmg(pc(h))], ["the same with no image around it", pc(h)], ["the same in front of the older list", dmg(pc(apm([{ disk: h }])))], ["and of APFS", pc(unpack(mac("apfs-bare.dmg")).subarray(0, 2595 * 4096))],
+    ["something in front of the new list", (() => { const g = gpt([{ disk: h }]); g[3] = 1; return dmg(g); })()], ["something in front of the files", (() => { const x = Buffer.from(h); x[3] = 1; return dmg(x); })()], ["the start of another file system behind", (() => { const x = Buffer.from(h); x.write("BEA01", 32769); return dmg(x); })(), /uses an old kind of file system/],
     ["two disks", dmg(gpt([{ disk: h }, { disk: e }])), MANY], ["two disks in the old list", dmg(apm([{ disk: h }, { disk: e }])), MANY],
     ["a disk for Windows beside it", dmg(gpt([{ disk: h }, { disk: e, kind: basic }])), MANY], ["the same in the old list", dmg(apm([{ disk: h }, { disk: e, name: "DOS_FAT_32" }])), MANY],
     ["two copies of the list that differ", dmg(gpt([{ disk: h }], { second: (t) => (t[100] = 1, t) }))],

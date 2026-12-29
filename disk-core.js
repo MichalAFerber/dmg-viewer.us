@@ -42,7 +42,8 @@
     if (blob.size < 1024) refuse(NOT);
     var head = await C.read(blob, 0, 512), tail = await C.read(blob, blob.size - 512, 512);
     if (ascii(head, 0, 8) === "encrcdsa" || ascii(tail, 504, 8) === "cdsaencr") refuse("This disk image is locked with a password. This page can’t open it.");
-    if (ascii(head, 0, 4) === "sprs") refuse(SPARSE);
+    if (ascii(head, 0, 4) === "sprs" || ascii(head, 0, 4) === "shdw") refuse(SPARSE);
+    odd(ascii(head, 0, 4) !== "koly");                               // a Mac takes the last block from the start, if one is there
     var out = { signed: null, koly: tail, volume: null }, disk;
     if (ascii(tail, 0, 4) === "koly") disk = await image(blob, tail, out);
     else disk = { size: blob.size - blob.size % 512, read: function (at, n){ return C.read(blob, at, n); }, raw: true };
@@ -118,7 +119,9 @@
     if (disk.size < 65536) refuse(disk.raw ? NOT : ODD);
     var u = await disk.read(0, 36864), d = view(u), gpt = ascii(u, 512, 8) === "EFI PART", old = d.getUint16(0) === 0x4552, bare = system(u);
     if (gpt || old || bare) odd(gpt + old + !!bare === 1);
-    if (ascii(u, 32769, 5) === "CD001" || !gpt && !old && d.getUint16(1024) === 0x4244) refuse("This disk image uses an old kind of file system. This page reads only HFS+ and APFS.");
+    // The oldest list of parts, from PCs, can stand in front of a disk. A Mac would go by it.
+    if (gpt) odd(zeros(u.subarray(0, 446))); else odd(u[510] !== 0x55 || u[511] !== 0xaa);
+    if (/^(CD001|BEA01)$/.test(ascii(u, 32769, 5)) || !gpt && !old && d.getUint16(1024) === 0x4244) refuse("This disk image uses an old kind of file system. This page reads only HFS+ and APFS.");
     if (bare) return bare({ size: disk.size, read: disk.read });
     if (!gpt && !old) refuse(disk.raw ? NOT : "This disk image uses a file system this page doesn’t know. It reads only HFS+ and APFS.");
     var list = gpt ? await guid(disk, u) : await map(disk, d), files = [], end = 0;
@@ -283,6 +286,7 @@
   async function hfs(disk){
     var u = await disk.read(1024, 512), d = view(u), plus = d.getUint16(0) === 0x482b, unit = d.getUint32(40), total = d.getUint32(44), state = { read: 0 };
     var flags = d.getUint32(4);
+    odd(zeros(await disk.read(0, 1024)));                            // no sign of another file system in front
     odd(d.getUint16(2) === (plus ? 4 : 5) && unit >= 512 && unit <= MB && !(unit & unit - 1) && total * unit <= disk.size);
     odd(flags & 0x100 && !(flags & 0x800));                          // it was put away properly
     if (flags & 0x2000){                                             // and there is nothing left to finish
